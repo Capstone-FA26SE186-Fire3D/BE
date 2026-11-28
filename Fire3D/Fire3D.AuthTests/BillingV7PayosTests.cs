@@ -51,6 +51,8 @@ public sealed class BillingV7PayosTests
         Assert.Equal(1L,await database.Scalar("SELECT count(*) FROM billing_ai_quota_grants WHERE quota_units=100 AND rollover='None'"));
         Assert.Equal(1L,await database.Scalar("SELECT count(*) FROM service_entitlements e JOIN quotation_building_items i ON i.id=e.quotation_item_id WHERE e.starts_at=i.starts_at AND e.ends_at=i.ends_at"));
         Assert.Equal(1L,await database.Scalar("SELECT count(*) FROM billing_service_reservations WHERE status='Consumed'"));
+        // Audit fix: paid when the signed webhook arrived, not when the worker processed it.
+        Assert.Equal(true,await database.Scalar("SELECT r.paid_at=i.verified_at FROM payos_payment_requests r JOIN payos_webhook_inbox i ON i.order_code=r.order_code WHERE r.status='Paid'"));
         Assert.Equal(false,await database.Scalar("SELECT has_table_privilege('fire3d_api','billing_ai_quota_grants','INSERT')"));
         await PayosWebhookTests.Recover(factory,database);Assert.Equal(1L,await database.Scalar("SELECT count(*) FROM billing_ai_quota_grants"));
     }

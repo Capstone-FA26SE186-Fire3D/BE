@@ -82,6 +82,7 @@
     <EmbeddedResource Include="Persistence/Sql/IfcJunkGuard.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.IfcJunkGuard.sql" />
     <EmbeddedResource Include="Persistence/Sql/AiDraftInfrastructure.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiDraftInfrastructure.sql" />
     <EmbeddedResource Include="Persistence/Sql/FirstLoginVerification.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.FirstLoginVerification.sql" />
+    <EmbeddedResource Include="Persistence/Sql/AuditFixes.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AuditFixes.sql" />
     <EmbeddedResource Include="Persistence/Sql/DropLegacyUsersRoleCheck.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.DropLegacyUsersRoleCheck.sql" />
     <EmbeddedResource Include="Persistence/Sql/ExpertReviewAssignment.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.ExpertReviewAssignment.sql" />
     <EmbeddedResource Include="Persistence/Sql/ExpertAssignmentFixes.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.ExpertAssignmentFixes.sql" />
@@ -132,6 +133,7 @@
         <EmbeddedResource Include="Billing/BillingV7Quotations.sql" LogicalName="Fire3D.Infrastructure.Billing.BillingV7Quotations.sql" />
         <EmbeddedResource Include="Billing/BillingV7Provisioning.sql" LogicalName="Fire3D.Infrastructure.Billing.BillingV7Provisioning.sql" />
         <EmbeddedResource Include="Billing/PayosLatePaymentShift.sql" LogicalName="Fire3D.Infrastructure.Billing.PayosLatePaymentShift.sql" />
+        <EmbeddedResource Include="Billing/PayosPaidAtReceived.sql" LogicalName="Fire3D.Infrastructure.Billing.PayosPaidAtReceived.sql" />
         <EmbeddedResource Include="Billing/BillingV7UpgradeTopUp.sql" LogicalName="Fire3D.Infrastructure.Billing.BillingV7UpgradeTopUp.sql" />
         <EmbeddedResource Include="Billing/BillingQuotationCancel.sql" LogicalName="Fire3D.Infrastructure.Billing.BillingQuotationCancel.sql" />
         <EmbeddedResource Include="Billing/NotificationDeliveryLease.sql" LogicalName="Fire3D.Infrastructure.Billing.NotificationDeliveryLease.sql" />

@@ -68,7 +68,7 @@ All calls use the header `X-Worker-Key`; user tokens are rejected (401). Base UR
 2. **Renew** `POST /internal/processing/jobs/{jobId}/renew` `{ attemptId, leaseToken }` about every `PackageLeaseSeconds / 3`
    (100 s with the default) while Unity runs. A lost lease answers `409 ATTEMPT_STALE`: stop the build and discard its output.
 3. **Inputs again** `POST /internal/processing/jobs/{jobId}/inputs` `{ attemptId, leaseToken }` re-signs `inputs[]` if they expired.
-4. **Upload URLs** `POST /internal/processing/jobs/{jobId}/upload-urls`
+4. **Upload URLs** `POST /internal/processing/jobs/{jobId}/upload-urls`. Only a live attempt (Running, lease not expired) gets URLs; once the attempt is Succeeded its token still replays `complete` but `upload-urls` and `inputs` answer 409 `ATTEMPT_STALE`, so accepted outputs cannot be overwritten.
    `{ attemptId, leaseToken, files: [ { path, sizeBytes, sha256 } ] }` for every output file **including `manifest.json`**
    (1-2001 files). Returns `{ outputPrefix, files: [ { path, url, headers, expiresAt } ] }`: `PUT` the file body to `url` within 30
    minutes and send **exactly** the returned `headers` (`x-amz-checksum-sha256`, `x-amz-sdk-checksum-algorithm`). S3 rejects a body

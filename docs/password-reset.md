@@ -55,7 +55,7 @@ kiểm lại family/account/organization trước mutation; request cũ đã đi
 nhưng family vừa bị revoke trả401 và không thu hồi phiên login mới.
 Reset/change đánh dấu mọi token local và legacy của user đã dùng, bảo toàn lịch sử.
 
-Queue có cooldown một phút/email, lease hai phút, timeout việc 45 giây, tối đa năm
+Queue có cooldown một phút/email và tối đa 5 email/giờ cho mỗi địa chỉ (chống spam hộp thư; cùng mức với OTP đăng ký), lease hai phút, timeout việc 45 giây, tối đa năm
 lần thử và backoff. Email có thể lặp nếu Mailgun đã nhận nhưng worker chết trước ack.
 Token của các lần gửi chưa hết hạn cùng dùng được cho tới khi một lần reset thành công.
 Theo dõi job Dead và dọn dữ liệu token hết hạn/job cũ theo chính sách lưu giữ.

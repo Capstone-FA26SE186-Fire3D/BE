@@ -89,8 +89,10 @@ public sealed class PackageWorkerController(IProcessingWorkerGate gate, IPackage
     {
         if (input.ValueKind != JsonValueKind.Object || !Id(input, "attemptId", out var attempt) || !Id(input, "leaseToken", out var token)) return null;
         var context = await gate.ContextAsync(attempt, token, ct);
-        // Only a live package or Geometry attempt of this job; a finished (Succeeded) attempt no longer uploads or downloads.
-        return context is { } c && c.TryGetProperty("jobId", out var job) && job.GetString() == jobId.ToString() && c.TryGetProperty("outputPrefix", out _) ? c : null;
+        // Only a live package or Geometry attempt of this job; a finished (Succeeded) attempt no longer uploads or downloads. The context
+        // also returns a Succeeded attempt so Complete can replay; `live` (Running, lease not expired) tells them apart (audit fix).
+        return context is { } c && c.TryGetProperty("jobId", out var job) && job.GetString() == jobId.ToString() && c.TryGetProperty("outputPrefix", out _)
+            && c.TryGetProperty("live", out var live) && live.ValueKind == JsonValueKind.True ? c : null;
     }
 
     private ObjectResult Stale() => Fail(409, "ATTEMPT_STALE", "Use the current attempt and lease token of a running package or Geometry job.");
