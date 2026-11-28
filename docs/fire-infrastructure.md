@@ -51,7 +51,9 @@ The first version is seeded from the revision's equipment decisions (`PATCH /api
   artifact as the editor does.
 - Required parameters (for example an extinguisher's `agent` and `dischargeSeconds`) are left empty: they are data the expert reviews.
 
-Later versions copy the newest version (items, geometry, runtimeVersion).
+Later versions copy the newest version (items, geometry, runtimeVersion), with one change: an item `label` that is an IFC class name (`^Ifc[A-Z]`, left by seeds before BE#239) is dropped
+(`fire_infrastructure_clean_items`). The frozen scenario document drops such labels the same way, even for an older locked version, and
+migration `20261129090000_InfrastructureIfcLabels` cleaned existing Drafts; Submitted, Approved and Rejected versions keep their content and hash.
 
 ## Items
 
