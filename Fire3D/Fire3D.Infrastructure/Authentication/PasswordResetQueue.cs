@@ -7,16 +7,21 @@ namespace Fire3D.Infrastructure.Authentication;
 
 public sealed class PasswordResetQueue(Fire3DDbContext db) : IPasswordResetQueue
 {
+    /// <summary>Reset emails one address can trigger per hour (audit fix; the registration OTP uses the same 5).</summary>
+    public const int MaxEmailsPerHour = 5;
     public async Task EnqueueAsync(string email, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"fire3d:reset-email:" + email},0))",ct);
-        // Same response for known/unknown accounts, with per-email cooldown before looking up users.
+        // Same response for known/unknown accounts, with a per-email cooldown (1 minute) and an hourly cap (5, like registration OTP)
+        // before looking up users, so nobody can flood a mailbox with reset emails (audit fix).
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO public.password_reset_email_jobs(id,email)
             SELECT {Guid.NewGuid()},{email}
              WHERE NOT EXISTS(SELECT 1 FROM public.password_reset_email_jobs
                 WHERE email={email} AND created_at > now()-interval '1 minute')
+               AND (SELECT count(*) FROM public.password_reset_email_jobs
+                WHERE email={email} AND created_at > now()-interval '1 hour') < {MaxEmailsPerHour}
             """,ct);
         await tx.CommitAsync(ct);
     }

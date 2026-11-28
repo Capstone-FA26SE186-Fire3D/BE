@@ -159,6 +159,23 @@ public sealed class PasswordResetPostgresTests
         }));
         Assert.Single(claims,x=>x!=null);
     }
+    // Audit fix: one address triggers at most 5 reset emails an hour, so nobody can flood a mailbox.
+    [ResetPostgresFact]
+    public async Task Reset_emails_to_one_address_are_capped_at_five_an_hour()
+    {
+        await using var db = await Database.Create();
+        for (var i = 0; i < 7; i++)
+        {
+            await using var c = db.Context();
+            await new PasswordResetQueue(c).EnqueueAsync("cap@example.com", default);
+            await db.Sql("UPDATE password_reset_email_jobs SET created_at=created_at-interval '2 minutes'");
+        }
+        Assert.Equal((long)PasswordResetQueue.MaxEmailsPerHour, await db.Sql("SELECT count(*) FROM password_reset_email_jobs"));
+        await db.Sql("UPDATE password_reset_email_jobs SET created_at=created_at-interval '1 hour'");
+        await using (var c = db.Context()) await new PasswordResetQueue(c).EnqueueAsync("cap@example.com", default);
+        Assert.Equal(6L, await db.Sql("SELECT count(*) FROM password_reset_email_jobs"));
+    }
+
     [ResetPostgresFact]
     public async Task Email_verification_deduplicates_fences_stale_worker_and_consumes_token_once()
     {

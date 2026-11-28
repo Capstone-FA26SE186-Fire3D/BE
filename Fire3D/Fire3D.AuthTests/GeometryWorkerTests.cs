@@ -278,6 +278,13 @@ public sealed partial class AuthIntegrationTests
             Assert.True(done.IsSuccessStatusCode, await done.Content.ReadAsStringAsync());
             Assert.Equal("Succeeded", await ScalarAsync($"SELECT status FROM processing_jobs WHERE id='{job}'"));
             Assert.Equal(2L, await ScalarAsync($"SELECT count(*) FROM revision_artifacts WHERE job_id='{job}' AND attempt_id='{attempt}'"));
+            // Audit fix: the finished attempt keeps its token for a Complete replay, but gets no more upload or input URLs.
+            Assert.True((await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/complete", complete)).IsSuccessStatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/upload-urls", new
+            {
+                attemptId = attempt, leaseToken = token, files = new[] { new { path = "building.glb", sha256 = H(glb), sizeBytes = (long)glb.Length } }
+            })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/inputs", new { attemptId = attempt, leaseToken = token })).StatusCode);
         });
     }
 }
