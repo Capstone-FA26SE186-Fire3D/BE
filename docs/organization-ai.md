@@ -21,6 +21,7 @@ OrganizationAi__LeaseSeconds=180     # > timeout, <= 3600
 OrganizationAi__MaxAttempts=3        # only for provably undelivered calls
 OrganizationAi__BackoffSeconds=30
 OrganizationAi__PollSeconds=5
+OrganizationAi__Concurrency=3         # adapter calls in flight per API instance, 1-8
 ```
 
 A scenario draft places many objects and reads many sources, so it gets its own, longer wait (#204): with the defaults it waits
