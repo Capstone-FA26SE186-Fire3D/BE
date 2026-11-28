@@ -76,7 +76,9 @@ Review item: `reviewId, kind, status, revision, scenarioVersionId, revisionId, c
 
 | Method | Route | Notes |
 |---|---|---|
-| GET | `/api/admin/reviews?kind=&status=&assigneeId=&page=&pageSize=` | Items with `assigneeId/assigneeName/assignedAt`; `status` Submitted by default; `assigneeId` filters one expert. Same item shape and order as the expert queue. |
+| GET | `/api/admin/reviews?kind=&status=&assigneeId=&organizationId=&page=&pageSize=` | Items with `assigneeId/assigneeName/assignedAt`; `status` Submitted by default; `assigneeId` filters one expert, `organizationId` one organization (BE#247). Same item shape and order as the expert queue. |
+| GET | `/api/admin/reviews/{id}` | Read-only detail (BE#247), the shape of `GET /api/expert/reviews/{id}`: `review` + frozen `content` (infrastructure: `{geometry, runtimeVersion, items}`; scenario: the editor document) + `rubric`, `learningObjectives`, `learnerInstructions` (null for infrastructure). Works for both kinds, so the web can drop `/api/admin/scenario-reviews/{id}`. 404 for an unknown item or a Draft. |
+| GET | `/api/admin/reviews/{id}/preview` | Read-only 3D preview of the revision the item uses (BE#247), the shape of the expert preview. |
 | POST | `/api/admin/reviews/{id}/reassign` | Body `{expertId, reason}` (reason 1-500 characters, else 400). 404 unknown item; `409 REVIEW_NOT_PENDING` once decided; `422 EXPERT_NOT_AVAILABLE` for a locked, deleted or unverified expert. Reassigning to the current assignee changes nothing. Audited. |
 
 ## Removed PlatformAdmin routes (BE#245)
