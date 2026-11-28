@@ -30,9 +30,21 @@ public sealed class ExpertReviews(Fire3DDbContext db, IEditorPreviewStore previe
         return result.IsSuccess ? AuthResult<ExpertReviewDetail>.Ok(result.Value.Deserialize<ExpertReviewDetail>(JsonCommandGate.Json)!) : new(default, result.Error);
     }
 
-    public async Task<AuthResult<EditorPreviewResponse>> PreviewAsync(Guid actor, Guid? family, Guid reviewId, CancellationToken ct)
+    public Task<AuthResult<EditorPreviewResponse>> PreviewAsync(Guid actor, Guid? family, Guid reviewId, CancellationToken ct) =>
+        Preview("expert_review_gate", actor, family, reviewId, ct);
+
+    public async Task<AuthResult<ExpertReviewDetail>> AdminGetAsync(Guid actor, Guid? family, Guid reviewId, CancellationToken ct)
     {
-        var target = await JsonCommandGate.Execute(db, "expert_review_gate", "Preview", actor, family, reviewId, new { }, null, null, ct);
+        var result = await JsonCommandGate.Execute(db, "expert_review_admin_gate", "Get", actor, family, reviewId, new { }, null, null, ct);
+        return result.IsSuccess ? AuthResult<ExpertReviewDetail>.Ok(result.Value.Deserialize<ExpertReviewDetail>(JsonCommandGate.Json)!) : new(default, result.Error);
+    }
+
+    public Task<AuthResult<EditorPreviewResponse>> AdminPreviewAsync(Guid actor, Guid? family, Guid reviewId, CancellationToken ct) =>
+        Preview("expert_review_admin_gate", actor, family, reviewId, ct);
+
+    private async Task<AuthResult<EditorPreviewResponse>> Preview(string gate, Guid actor, Guid? family, Guid reviewId, CancellationToken ct)
+    {
+        var target = await JsonCommandGate.Execute(db, gate, "Preview", actor, family, reviewId, new { }, null, null, ct);
         if (!target.IsSuccess) return new(default, target.Error);
         var building = target.Value.GetProperty("buildingId").GetGuid();
         var revision = target.Value.GetProperty("revisionId").GetGuid();
@@ -58,7 +70,7 @@ public sealed class ExpertReviews(Fire3DDbContext db, IEditorPreviewStore previe
         if (filter.PageSize is < 1 or > 100) errors["pageSize"] = ["Page size must be 1-100."];
         if (errors.Count > 0) return AuthResult<PageResponse<ExpertReviewItem>>.Fail("VALIDATION_ERROR", "Review filters are invalid.", 400, errors);
         var result = await JsonCommandGate.Execute(db, "expert_review_admin_gate", "List", actor, family, null,
-            new { kind = filter.Kind, status = filter.Status, assigneeId = filter.AssigneeId, page = filter.Page, pageSize = filter.PageSize }, null, null, ct);
+            new { kind = filter.Kind, status = filter.Status, assigneeId = filter.AssigneeId, organizationId = filter.OrganizationId, page = filter.Page, pageSize = filter.PageSize }, null, null, ct);
         return result.IsSuccess ? AuthResult<PageResponse<ExpertReviewItem>>.Ok(result.Value.Deserialize<PageResponse<ExpertReviewItem>>(JsonCommandGate.Json)!) : new(default, result.Error);
     }
 

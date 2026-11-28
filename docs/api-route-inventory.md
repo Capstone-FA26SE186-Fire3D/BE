@@ -87,6 +87,8 @@
 | POST | /api/admin/quotations/{id}/cancel | Bearer | If-Match, Idempotency-Key | 200, 400, 401, 403, 404, 409, 412, 428 |
 | POST | /api/admin/quotations/{id}/issue | Bearer | If-Match | 200, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/admin/reviews | Bearer | None | 200, 400, 401, 403 |
+| GET | /api/admin/reviews/{id} | Bearer | None | 200, 401, 403, 404 |
+| GET | /api/admin/reviews/{id}/preview | Bearer | None | 200, 401, 403, 404, 503 |
 | POST | /api/admin/reviews/{id}/reassign | Bearer | None | 200, 400, 401, 403, 404, 409, 422 |
 | GET | /api/admin/runtime-catalog | Bearer | None | 200, 401, 403 |
 | POST | /api/admin/runtime-catalog | Bearer | None | 201, 400, 401, 403, 409 |

@@ -23,8 +23,9 @@ public sealed record ExpertReviewDetail(ExpertReviewItem Review, JsonNode? Conte
 public sealed record ExpertRejectRequest(string? Reason);
 /// <summary>Assignee: me (default, the items assigned to the caller) or all (BE#242).</summary>
 public sealed record ExpertReviewFilter(string? Kind = null, string? Status = null, int Page = 1, int PageSize = 20, string? Assignee = null);
-/// <summary>PlatformAdmin view of the thẩm định items (BE#242): Status Submitted by default; AssigneeId narrows to one expert.</summary>
-public sealed record AdminReviewFilter(string? Kind = null, string? Status = null, Guid? AssigneeId = null, int Page = 1, int PageSize = 20);
+/// <summary>PlatformAdmin view of the thẩm định items (BE#242): Status Submitted by default; AssigneeId narrows to one expert,
+/// OrganizationId to one organization (BE#247).</summary>
+public sealed record AdminReviewFilter(string? Kind = null, string? Status = null, Guid? AssigneeId = null, int Page = 1, int PageSize = 20, Guid? OrganizationId = null);
 /// <summary>Moves a waiting item to another available FireSafetyExpert; Reason (1-500 characters) is kept in the audit log.</summary>
 public sealed record ExpertReassignRequest(Guid? ExpertId, string? Reason);
 
@@ -38,6 +39,10 @@ public interface IExpertReviews
     Task<AuthResult<ExpertReviewItem>> DecideAsync(Guid actor, Guid? family, Guid reviewId, bool approve, string? reason, long expectedRevision, string key, CancellationToken ct);
     /// <summary>PlatformAdmin: items with their assignee (BE#242).</summary>
     Task<AuthResult<PageResponse<ExpertReviewItem>>> AdminListAsync(Guid actor, Guid? family, AdminReviewFilter filter, CancellationToken ct);
+    /// <summary>PlatformAdmin, read-only (BE#247): one item with its frozen content, the shape GetAsync gives the expert.</summary>
+    Task<AuthResult<ExpertReviewDetail>> AdminGetAsync(Guid actor, Guid? family, Guid reviewId, CancellationToken ct);
+    /// <summary>PlatformAdmin, read-only (BE#247): the 3D preview of the revision the item uses.</summary>
+    Task<AuthResult<EditorPreviewResponse>> AdminPreviewAsync(Guid actor, Guid? family, Guid reviewId, CancellationToken ct);
     /// <summary>PlatformAdmin: reassign a Submitted item to another available expert (audited).</summary>
     Task<AuthResult<ExpertReviewItem>> ReassignAsync(Guid actor, Guid? family, Guid reviewId, ExpertReassignRequest request, CancellationToken ct);
 }
