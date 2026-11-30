@@ -173,16 +173,28 @@ public sealed class OrganizationAiWorker(IServiceScopeFactory scopes, IOptions<O
             if (options.Value.Problem is { } problem) log.LogError("Organization AI is enabled but stays off: {Problem}", problem);
             return;
         }
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(options.Value.PollSeconds));
-        do
-        {
-            try { while (await RunOnceAsync(stoppingToken)) { } }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception ex) { log.LogWarning("Organization AI worker failed: {ErrorType}", ex.GetType().Name); }
-        } while (await timer.WaitForNextTickAsync(stoppingToken));
+        // Independent claim loops: one slow adapter call (a scenario draft) no longer holds back every other request.
+        await Task.WhenAll(Enumerable.Range(0, options.Value.Concurrency).Select(i => LoopAsync(i == 0 ? worker : $"{worker}:{i}", stoppingToken)));
     }
 
-    public async Task<bool> RunOnceAsync(CancellationToken ct)
+    private async Task LoopAsync(string name, CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(options.Value.PollSeconds));
+        try
+        {
+            do
+            {
+                try { while (await RunOnceAsync(name, stoppingToken)) { } }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception ex) { log.LogWarning("Organization AI worker failed: {ErrorType}", ex.GetType().Name); }
+            } while (await timer.WaitForNextTickAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    public Task<bool> RunOnceAsync(CancellationToken ct) => RunOnceAsync(worker, ct);
+
+    private async Task<bool> RunOnceAsync(string worker, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var gates = scope.ServiceProvider.GetRequiredService<IOrganizationAiGates>();

@@ -60,6 +60,12 @@ public sealed partial class BillingService
     private async Task<QuotationResponse> QuoteView(Quotation quote,CancellationToken ct)
     {
         var items=await db.Set<QuotationBuildingItem>().AsNoTracking().Where(x=>x.QuotationId==quote.Id).OrderBy(x=>x.BuildingId).ToListAsync(ct);
+        var topUp=quote.BillingPurpose==TopUpPurpose?await db.Set<QuotationTopUpItem>().AsNoTracking().Where(x=>x.QuotationId==quote.Id).SingleOrDefaultAsync(ct):null;
+        return QuoteView(quote,items,topUp);
+    }
+    /// <summary>Builds the response from rows the caller already loaded, so a list reads lines and top-ups once per page instead of once per quotation.</summary>
+    private static QuotationResponse QuoteView(Quotation quote,IReadOnlyList<QuotationBuildingItem> items,QuotationTopUpItem? topUpItem)
+    {
         var lines=items.Select(x=>
         {
             var snapshot=JsonSerializer.Deserialize<PriceSnapshot>(x.PriceSnapshot);
@@ -70,8 +76,7 @@ public sealed partial class BillingService
         }).ToArray();
         using var termsDocument=JsonDocument.Parse(quote.TermsSnapshot);
         var terms=termsDocument.RootElement;
-        var topUp=quote.BillingPurpose==TopUpPurpose?await db.Set<QuotationTopUpItem>().AsNoTracking().Where(x=>x.QuotationId==quote.Id)
-            .Select(x=>new TopUpLineResponse(x.Id,x.RequestedQuotaUnits,x.PolicyVersionId,x.QuotaUnit,x.QuotaUnits,x.Amount,x.StartsAt,x.EndsAt)).SingleOrDefaultAsync(ct):null;
+        var topUp=topUpItem is {} t?new TopUpLineResponse(t.Id,t.RequestedQuotaUnits,t.PolicyVersionId,t.QuotaUnit,t.QuotaUnits,t.Amount,t.StartsAt,t.EndsAt):null;
         var pricing=PricingStatus(quote.Status,quote.IssuedAt,quote.CommercialVersion);
         return new(quote.Id,quote.OrganizationId,quote.QuotationNumber,quote.Status.ToString(),quote.Revision,quote.Currency,
             quote.SubtotalAmount,quote.DiscountAmount,pricing=="Final"?quote.TaxAmount:null,quote.TotalAmount,quote.DiscountRuleId,
@@ -250,7 +255,13 @@ public sealed partial class BillingService
         Pagination(page,pageSize);await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);var identity=await Authorize(actor,false,ct);
         var query=db.Quotations.AsNoTracking().Where(x=>identity.Role==UserRole.PlatformAdmin||x.OrganizationId==identity.OrganizationId);
         var total=await query.CountAsync(ct);var items=await query.OrderByDescending(x=>x.CreatedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize).ToListAsync(ct);
-        var result=new List<QuotationResponse>();foreach(var item in items)result.Add(await QuoteView(item,ct));return new(result,total,page,pageSize);
+        // Two reads for the whole page (lines, top-ups) instead of one or two per quotation (up to 200 round trips at pageSize 100).
+        var ids=items.Select(x=>x.Id).ToList();
+        var pageLines=(await db.Set<QuotationBuildingItem>().AsNoTracking().Where(x=>ids.Contains(x.QuotationId)).OrderBy(x=>x.BuildingId).ToListAsync(ct)).ToLookup(x=>x.QuotationId);
+        var topUpIds=items.Where(x=>x.BillingPurpose==TopUpPurpose).Select(x=>x.Id).ToList();
+        var topUps=topUpIds.Count==0?new Dictionary<Guid,QuotationTopUpItem>()
+            :(await db.Set<QuotationTopUpItem>().AsNoTracking().Where(x=>topUpIds.Contains(x.QuotationId)).ToListAsync(ct)).GroupBy(x=>x.QuotationId).ToDictionary(g=>g.Key,g=>g.Single());
+        var result=items.Select(item=>QuoteView(item,pageLines[item.Id].ToList(),topUps.GetValueOrDefault(item.Id))).ToList();return new(result,total,page,pageSize);
     }
     public async Task<QuotationResponse> IssueQuotation(Guid actor,Guid family,Guid id,IssueQuotationRequest request,string? ifMatch,CancellationToken ct)
     {
