@@ -11,10 +11,10 @@ using Npgsql;
 namespace Fire3D.Infrastructure.Authentication;
 
 /// <summary>
-/// PostgreSQL-backed proof-of-email flow used before an account exists. OTP and registration proof values are never
+/// Redis-verified, PostgreSQL-backed proof-of-email flow used before an account exists. OTP and registration proof values are never
 /// persisted in plaintext; the delivery job can decrypt only the still-active challenge it leases.
 /// </summary>
-public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions> jwt, TimeProvider clock)
+public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions> jwt, TimeProvider clock, IOtpStateStore otpStates)
     : IRegistrationOtpService, IRegistrationOtpDeliveryQueue
 {
     private static readonly TimeSpan OtpLifetime = TimeSpan.FromMinutes(10);
@@ -40,6 +40,7 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
                 new Dictionary<string, string[]> { ["email"] = ["Email đã được đăng ký."] });
         }
 
+        await otpStates.PingAsync(ct);
         var oneMinuteAgo = clock.GetUtcNow().UtcDateTime.AddMinutes(-1);
         var recent = await ScalarAsync<bool>("""
             SELECT EXISTS(SELECT 1 FROM public.registration_otp_email_jobs
@@ -75,10 +76,10 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
         var encryptedOtp = Encrypt(otp);
         await ExecuteAsync("""
             INSERT INTO public.registration_email_challenges
-              (id,email,otp_hash,otp_ciphertext,otp_nonce,otp_tag,expires_at,created_at,updated_at)
-            VALUES (@id,@email,@hash,@ciphertext,@nonce,@tag,@expiresAt,@now,@now)
+              (id,email,otp_hash,failed_attempts,otp_ciphertext,otp_nonce,otp_tag,expires_at,created_at,updated_at)
+            VALUES (@id,@email,NULL,NULL,@ciphertext,@nonce,@tag,@expiresAt,@now,@now)
             """, [
-                Param("id", challengeId), Param("email", email), Param("hash", HashOtp(challengeId, otp)),
+                Param("id", challengeId), Param("email", email),
                 Param("ciphertext", encryptedOtp.Ciphertext), Param("nonce", encryptedOtp.Nonce), Param("tag", encryptedOtp.Tag),
                 Param("expiresAt", now.Add(OtpLifetime)), Param("now", now)], ct);
         await ExecuteAsync("""
@@ -86,6 +87,8 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
             VALUES (@id,@challengeId,@email,@remoteAddress,'Pending',0,@now,@now)
             """, [Param("id", Guid.NewGuid()), Param("challengeId", challengeId), Param("email", email),
                 Param("remoteAddress", (object?)remoteAddress ?? DBNull.Value), Param("now", now)], ct);
+        await otpStates.CreateAsync(OtpStateId.Registration(challengeId), HashOtp(challengeId, otp), new DateTimeOffset(now.Add(OtpLifetime)), ct);
+        // A failed commit leaves an unreachable, expiring Redis key; the DB remains the authority for challenge validity.
         await tx.CommitAsync(ct);
         return AuthResult<bool>.Ok(true);
     }
@@ -102,15 +105,14 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
             return InvalidOtp();
         }
 
-        if (!CryptographicOperations.FixedTimeEquals(
-                Convert.FromHexString(challenge.OtpHash), Convert.FromHexString(HashOtp(challenge.Id, otp))))
+        var stateId = OtpStateId.Registration(challenge.Id);
+        // The completed challenge only permits replay of the same proof using a separate, original-TTL Redis receipt.
+        var check = await otpStates.VerifyAsync(challenge.VerifiedAt.HasValue ? stateId.Replay() : stateId, HashOtp(challenge.Id, otp), ct);
+        if (check.Status != OtpCheckStatus.Matched)
         {
-            var attempts = challenge.FailedAttempts + 1;
-            await ExecuteAsync("""
-                UPDATE public.registration_email_challenges
-                SET failed_attempts=@attempts, superseded_at=CASE WHEN @attempts>=5 THEN @now ELSE superseded_at END, updated_at=@now
-                WHERE id=@id
-                """, [Param("attempts", attempts), Param("now", now), Param("id", challenge.Id)], ct);
+            if (check.Status == OtpCheckStatus.Locked)
+                await ExecuteAsync("UPDATE public.registration_email_challenges SET superseded_at=@now,updated_at=@now WHERE id=@id",
+                    [Param("now", now), Param("id", challenge.Id)], ct);
             await tx.CommitAsync(ct);
             return InvalidOtp();
         }
@@ -129,6 +131,7 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
             return AuthResult<RegistrationOtpVerificationResponse>.Ok(new(token, challenge.RegistrationTokenExpiresAt!.Value));
         }
 
+        await otpStates.CopyForReplayAsync(stateId, ct);
         var registrationToken = Base64Url(RandomNumberGenerator.GetBytes(32));
         var encryptedToken = Encrypt(registrationToken);
         var expiresAt = now.Add(RegistrationTokenLifetime);
@@ -140,6 +143,7 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
             """, [Param("now", now), Param("tokenHash", HashToken(registrationToken)), Param("ciphertext", encryptedToken.Ciphertext),
                 Param("nonce", encryptedToken.Nonce), Param("tag", encryptedToken.Tag), Param("expiresAt", expiresAt), Param("id", challenge.Id)], ct);
         await tx.CommitAsync(ct);
+        await DeleteBestEffortAsync(stateId);
         return AuthResult<RegistrationOtpVerificationResponse>.Ok(new(registrationToken, expiresAt));
     }
 
@@ -195,6 +199,13 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
             var attempts = reader.GetInt32(3);
             var challengeId = reader.GetGuid(4);
             await reader.DisposeAsync();
+            var state = await otpStates.InspectAsync(OtpStateId.Registration(challengeId), ct);
+            if (state.Status != OtpCheckStatus.Available)
+            {
+                await ExecuteAsync("UPDATE public.registration_otp_email_jobs SET status='Dead',lease_token=NULL,lease_until=NULL WHERE id=@id AND lease_token=@lease",
+                    [Param("id", jobId), Param("lease", leaseToken)], ct);
+                return null;
+            }
             var otp = await ReadOtpForLeaseAsync(challengeId, ct);
             return otp is null ? null : new RegistrationOtpEmailJob(jobId, email, otp, leaseToken, attempts);
         }
@@ -223,7 +234,7 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
         try
         {
             await using var command = Command("""
-                SELECT id,otp_hash,failed_attempts,expires_at,verified_at,registration_token_expires_at,registration_token_used_at,
+                SELECT id,expires_at,verified_at,registration_token_expires_at,registration_token_used_at,
                        registration_token_ciphertext,registration_token_nonce,registration_token_tag
                 FROM public.registration_email_challenges
                 WHERE email=@email AND superseded_at IS NULL
@@ -232,10 +243,10 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
             command.Parameters.AddWithValue("email", email);
             await using var reader = await command.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) return null;
-            return new Challenge(reader.GetGuid(0), reader.GetString(1), reader.GetInt32(2), reader.GetDateTime(3),
-                reader.IsDBNull(4) ? null : reader.GetDateTime(4), reader.IsDBNull(5) ? null : reader.GetDateTime(5),
-                reader.IsDBNull(6) ? null : reader.GetDateTime(6), reader.IsDBNull(7) ? null : (byte[])reader[7],
-                reader.IsDBNull(8) ? null : (byte[])reader[8], reader.IsDBNull(9) ? null : (byte[])reader[9]);
+            return new Challenge(reader.GetGuid(0), reader.GetDateTime(1),
+                reader.IsDBNull(2) ? null : reader.GetDateTime(2), reader.IsDBNull(3) ? null : reader.GetDateTime(3),
+                reader.IsDBNull(4) ? null : reader.GetDateTime(4), reader.IsDBNull(5) ? null : (byte[])reader[5],
+                reader.IsDBNull(6) ? null : (byte[])reader[6], reader.IsDBNull(7) ? null : (byte[])reader[7]);
         }
         finally { await db.Database.CloseConnectionAsync(); }
     }
@@ -250,6 +261,12 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
         command.Parameters.AddWithValue("now", clock.GetUtcNow().UtcDateTime);
         await using var reader = await command.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? Decrypt((byte[])reader[0], (byte[])reader[1], (byte[])reader[2]) : null;
+    }
+
+    private async Task DeleteBestEffortAsync(OtpStateId id)
+    {
+        try { await otpStates.DeleteAsync(id, CancellationToken.None); }
+        catch (OtpStoreUnavailableException) { /* DB proof already committed; the key expires naturally. */ }
     }
 
     private async Task LockEmailAsync(string email, CancellationToken ct) =>
@@ -315,7 +332,7 @@ public sealed class RegistrationOtpStore(Fire3DDbContext db, IOptions<JwtOptions
     private static string Base64Url(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private sealed record EncryptedValue(byte[] Ciphertext, byte[] Nonce, byte[] Tag);
-    private sealed record Challenge(Guid Id, string OtpHash, int FailedAttempts, DateTime ExpiresAt, DateTime? VerifiedAt,
+    private sealed record Challenge(Guid Id, DateTime ExpiresAt, DateTime? VerifiedAt,
         DateTime? RegistrationTokenExpiresAt, DateTime? RegistrationTokenUsedAt, byte[]? RegistrationTokenCiphertext,
         byte[]? RegistrationTokenNonce, byte[]? RegistrationTokenTag);
 }

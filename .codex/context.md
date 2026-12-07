@@ -54,6 +54,8 @@ Nhóm source này đã có trên `main`; deployment và áp migration Supabase p
 
 ## Luồng auth hiện có — 2026-10-03
 
+**OTP Redis:** luồng đăng ký và first-login dùng Redis để lưu HMAC, expiry và số lần nhập sai; PostgreSQL giữ metadata, proof và email jobs mã hóa. Cấu hình `OtpRedis` riêng, không fallback. Redis lỗi trả `503 OTP_STORE_UNAVAILABLE` và readiness 503. Schema migration chỉ expand tương thích binary cũ, có thể áp trước PR. Bước data cutover riêng cần dừng binary/worker cũ, vô hiệu OTP chưa xác minh, giữ proof đã xác minh và rate windows; không chạy lẫn binary cũ/mới. Contract, replay receipt và test: [otp-redis.md](../docs/otp-redis.md). Đây là source contract, không chứng minh deployment đã áp.
+
 Chi tiết request/response, lỗi và nguồn code tại [authentication.md](../docs/authentication.md), [API guide](../docs/api-docs.md) và [test Swagger](../docs/registration-payos-manual-test.md). Phần này mô tả source, không chứng minh deployment/provider đã nghiệm thu.
 
 - Đăng ký cả Trainee/OrganizationUser: FE giữ form trong bộ nhớ → request-otp(email) → verify-otp(email,otp) nhận registrationToken → gửi toàn bộ form+proof tới register theo loại account →201 AccountResponse → login riêng để nhận JWT. Request/verify không tạo user/organization; register consume proof, identity/organization và audit atomic. Server gán role/tenant.

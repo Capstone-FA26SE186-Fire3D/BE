@@ -47,6 +47,9 @@ public static class AuthenticationExtensions
         services.AddSingleton<IFirebaseResetAdmin, FirebaseResetAdmin>();
         services.AddScoped<IPasswordResetQueue, PasswordResetQueue>();
         services.AddScoped<IEmailVerificationQueue, EmailVerificationQueue>();
+        services.AddOptions<OtpRedisOptions>().Bind(configuration.GetSection(OtpRedisOptions.SectionName));
+        services.AddSingleton<IOtpStateStore, RedisOtpStateStore>();
+        services.AddExceptionHandler<OtpStoreExceptionHandler>();
         services.AddScoped<RegistrationOtpStore>();
         services.AddScoped<IRegistrationOtpService>(provider => provider.GetRequiredService<RegistrationOtpStore>());
         services.AddScoped<IRegistrationOtpDeliveryQueue>(provider => provider.GetRequiredService<RegistrationOtpStore>());

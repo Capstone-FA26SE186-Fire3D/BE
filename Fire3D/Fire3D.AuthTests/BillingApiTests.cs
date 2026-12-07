@@ -27,10 +27,14 @@ public sealed class BillingApiTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
+            // Minimal hosting reads this before ConfigureAppConfiguration; never rely on ignored appsettings/User Secrets.
+            builder.UseSetting("ConnectionStrings:DefaultConnection", database.Connection);
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string,string?>
             {
                 ["ConnectionStrings:DefaultConnection"]=database.Connection,
                 ["Jwt:Key"]=new string('k',64), ["Jwt:Issuer"]="billing-tests", ["Jwt:Audience"]="billing-tests",
+                ["Jwt:SigningKey"]=Convert.ToBase64String(new byte[32]),
+                ["Mailgun:ApiKey"]="test-key", ["Mailgun:Domain"]="example.test", ["Mailgun:From"]="noreply@example.test",
                 ["AuthEmail:WorkerEnabled"]="false", ["AuthEmail:FrontendUrl"]="https://fet3d.io.vn",
                 ["AuthEmail:VerificationUrl"]="https://fet3d.io.vn", ["PayOS:Enabled"]=(payos is not null).ToString(),
                 ["PayOS:WorkerEnabled"]="false",["PlatformCache:WorkerEnabled"]="false",["PayOS:ClientId"]="test-client",["PayOS:ApiKey"]="test-api",
@@ -41,6 +45,17 @@ public sealed class BillingApiTests
             }));
             builder.ConfigureServices(services =>
             {
+                services.Configure<Fire3D.Application.Authentication.OtpRedisOptions>(o =>
+                {
+                    o.Host="127.0.0.1"; o.Ssl=false; o.Password="fet3d-disposable-test";
+                    o.Port=int.TryParse(Environment.GetEnvironmentVariable("FIRE3D_TEST_REDIS_PORT"),out var port) ? port : 6379;
+                });
+                services.RemoveAll<Fire3D.Application.Authentication.IOtpStateStore>();
+                services.AddSingleton<Fire3D.Infrastructure.Authentication.RedisOtpStateStore>();
+                services.AddSingleton<Fire3D.Application.Authentication.IOtpStateStore>(provider =>
+                    int.TryParse(Environment.GetEnvironmentVariable("FIRE3D_TEST_REDIS_PORT"),out _)
+                        ? provider.GetRequiredService<Fire3D.Infrastructure.Authentication.RedisOtpStateStore>()
+                        : new MemoryTestOtpStore());
                 if(payos is not null){services.RemoveAll<Fire3D.Application.Billing.IPayosProvider>();services.AddSingleton(payos);}
                 services.RemoveAll<Fire3DDbContext>();
                 services.RemoveAll<DbContextOptions<Fire3DDbContext>>();

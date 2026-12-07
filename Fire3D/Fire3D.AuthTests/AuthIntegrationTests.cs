@@ -128,6 +128,18 @@ public sealed partial class AuthIntegrationTests : IAsyncLifetime
                 services.AddDatabase(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
                 services.ConfigureDbContext<Fire3DDbContext>(options => options.AddInterceptors(databaseCommands));
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
+                services.Configure<OtpRedisOptions>(o =>
+                {
+                    o.Host = "127.0.0.1"; o.Ssl = false; o.Password = "fet3d-disposable-test";
+                    o.Port = int.TryParse(Environment.GetEnvironmentVariable("FIRE3D_TEST_REDIS_PORT"), out var port) ? port : 6379;
+                });
+                services.RemoveAll<IOtpStateStore>();
+                services.AddSingleton<OtpTestStore>(provider => new(
+                    int.TryParse(Environment.GetEnvironmentVariable("FIRE3D_TEST_REDIS_PORT"), out _)
+                        ? provider.GetRequiredService<Fire3D.Infrastructure.Authentication.RedisOtpStateStore>()
+                        : new MemoryTestOtpStore()));
+                services.AddSingleton<Fire3D.Infrastructure.Authentication.RedisOtpStateStore>();
+                services.AddSingleton<IOtpStateStore>(provider => provider.GetRequiredService<OtpTestStore>());
                 services.RemoveAll<IHostedService>();
             });
         });

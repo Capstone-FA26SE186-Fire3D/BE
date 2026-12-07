@@ -46,7 +46,9 @@ public sealed partial class AuthIntegrationTests
         {
             var result = await InOtpScope((otp, _) => otp.VerifyOtpAsync(email, wrong, default));
             Assert.Equal("INVALID_OTP", result.Error?.Code);
-            Assert.Equal((long)attempt, Convert.ToInt64(await ScalarAsync($"SELECT failed_attempts FROM registration_email_challenges WHERE email='{email}'")));
+            Assert.Equal(DBNull.Value, await ScalarAsync($"SELECT failed_attempts FROM registration_email_challenges WHERE email='{email}'"));
+            var state = await OtpStates.InspectAsync(OtpStates.LastCreated, default);
+            Assert.Equal(attempt, state.FailedAttempts);
         }
         Assert.Equal(true, await ScalarAsync($"SELECT superseded_at IS NOT NULL FROM registration_email_challenges WHERE email='{email}'"));
         // The correct code no longer works once the challenge is superseded.
@@ -82,7 +84,7 @@ public sealed partial class AuthIntegrationTests
         var job = await RequestAndClaimOtpAsync(email);
         await ExecuteAsync($"UPDATE registration_email_challenges SET expires_at=now()-interval '1 second' WHERE email='{email}'");
         Assert.Equal("INVALID_OTP", (await InOtpScope((otp, _) => otp.VerifyOtpAsync(email, job.Otp, default))).Error?.Code);
-        Assert.Equal(0L, Convert.ToInt64(await ScalarAsync($"SELECT failed_attempts FROM registration_email_challenges WHERE email='{email}'")));
+        Assert.Equal(DBNull.Value, await ScalarAsync($"SELECT failed_attempts FROM registration_email_challenges WHERE email='{email}'"));
     }
 
     [PostgresFact]

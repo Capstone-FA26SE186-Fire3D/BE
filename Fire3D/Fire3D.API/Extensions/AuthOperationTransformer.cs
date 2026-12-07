@@ -14,6 +14,12 @@ public sealed class AuthOperationTransformer : IOpenApiOperationTransformer
         if (controller != typeof(AuthController) && controller != typeof(AvatarController) && controller != typeof(OrganizationProfileController))
             return Task.CompletedTask;
 
+        if (controller == typeof(AuthController) && action.MethodInfo.Name is
+            nameof(AuthController.Login) or nameof(AuthController.ResendVerification) or nameof(AuthController.RequestRegistrationOtp)
+            or nameof(AuthController.VerifyRegistrationOtp) or nameof(AuthController.VerifyFirstLogin) or nameof(AuthController.ResendFirstLoginCode))
+            operation.Description = (operation.Description ?? "") +
+                "\n503 OTP_STORE_UNAVAILABLE: the Redis OTP store is unavailable. Retry later; no database fallback is used.";
+
         if (controller == typeof(AvatarController) && action.MethodInfo.Name == nameof(AvatarController.Upload))
         {
             operation.RequestBody = new OpenApiRequestBody
