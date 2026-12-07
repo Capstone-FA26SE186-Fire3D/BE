@@ -32,6 +32,7 @@ public sealed class AuthController(ISender sender, IAvatarService? avatars = nul
     [ProducesResponseType<ProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(401)]
     [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(503)]
     public async Task<IActionResult> Login(
         [FromBody] Fire3D.Application.Authentication.Commands.LoginWithPassword.LoginWithPasswordCommand command,
         CancellationToken ct)
@@ -129,6 +130,7 @@ public sealed class AuthController(ISender sender, IAvatarService? avatars = nul
     [ProducesResponseType<ProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(409)]
     [ProducesResponseType<ProblemDetails>(429)]
+    [ProducesResponseType<ProblemDetails>(503)]
     public async Task<IActionResult> ResendVerification(
         [FromBody] Fire3D.Application.Authentication.RequestRegistrationOtpRequest request,
         CancellationToken ct)
@@ -163,6 +165,7 @@ public sealed class AuthController(ISender sender, IAvatarService? avatars = nul
     [ProducesResponseType<ProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(409)]
     [ProducesResponseType<ProblemDetails>(429)]
+    [ProducesResponseType<ProblemDetails>(503)]
     public async Task<IActionResult> RequestRegistrationOtp(
         [FromBody] Fire3D.Application.Authentication.RequestRegistrationOtpRequest request,
         CancellationToken ct)
@@ -182,6 +185,7 @@ public sealed class AuthController(ISender sender, IAvatarService? avatars = nul
     [ProducesResponseType<LoginResponse>(200)]
     [ProducesResponseType<ProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(401)]
+    [ProducesResponseType<ProblemDetails>(503)]
     public async Task<IActionResult> VerifyFirstLogin([FromBody] FirstLoginVerifyRequest request,
         [FromServices] IFirstLoginVerification firstLogin, CancellationToken ct)
     {
@@ -216,6 +220,7 @@ public sealed class AuthController(ISender sender, IAvatarService? avatars = nul
     [ProducesResponseType<FirstLoginChallenge>(202)]
     [ProducesResponseType<ProblemDetails>(401)]
     [ProducesResponseType<ProblemDetails>(429)]
+    [ProducesResponseType<ProblemDetails>(503)]
     public async Task<IActionResult> ResendFirstLoginCode([FromBody] FirstLoginResendRequest request,
         [FromServices] IFirstLoginVerification firstLogin, CancellationToken ct)
     {
@@ -228,6 +233,7 @@ public sealed class AuthController(ISender sender, IAvatarService? avatars = nul
     [AllowAnonymous]
     [ProducesResponseType<RegistrationOtpVerificationResponse>(200)]
     [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(503)]
     public async Task<ActionResult<RegistrationOtpVerificationResponse>> VerifyRegistrationOtp(
         [FromBody] Fire3D.Application.Authentication.VerifyRegistrationOtpCommand command,
         CancellationToken ct)

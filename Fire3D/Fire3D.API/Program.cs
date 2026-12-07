@@ -42,6 +42,7 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecu
     .AddOperationTransformer<SuccessResponseTransformer>());
 builder.Services.AddSingleton<IProcessingReadinessProbe, ProcessingReadinessProbe>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", tags: [DatabaseReadinessCheck.Tag])
+    .AddCheck<OtpRedisReadinessCheck>("otpRedis", tags: [DatabaseReadinessCheck.Tag])
     .AddCheck<ProcessingReadinessCheck>("processing", tags: [DatabaseReadinessCheck.Tag])
     .AddCheck<OrganizationAiConfigurationCheck>("organizationAi", tags: [DatabaseReadinessCheck.Tag])
     .AddCheck<ProcessingExecutorCheck>("processingExecutor", tags: [ProcessingExecutorCheck.Tag]);

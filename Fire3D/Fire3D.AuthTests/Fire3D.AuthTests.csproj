@@ -19,4 +19,5 @@
   <ItemGroup><None Include="../../database/005_email_verification.sql" Link="005_email_verification.sql" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><Compile Include="../Fire3D.IfcTests/EditorContractFixtures.cs" Link="Shared/EditorContractFixtures.cs" /></ItemGroup>
   <ItemGroup><None Include="../../docs/auth-api-checklist.md" Link="auth-api-checklist.md" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><None Include="../../database/redis-otp-cutover.sql" Link="redis-otp-cutover.sql" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

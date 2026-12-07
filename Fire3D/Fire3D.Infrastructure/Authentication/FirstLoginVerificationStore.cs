@@ -14,10 +14,10 @@ namespace Fire3D.Infrastructure.Authentication;
 
 /// <summary>
 /// BE#235 first sign-in of an account created in VerifyEmail (see <see cref="FirstLoginSteps"/>). The challenge token and the code are
-/// stored as hashes; the delivery job keeps the code encrypted until it is sent. Every state change runs under the account's auth lock.
+/// stored as a DB hash and a Redis OTP HMAC respectively; delivery keeps the code encrypted. State changes use the account auth lock.
 /// </summary>
 public sealed class FirstLoginVerificationStore(Fire3DDbContext db, IAuthStore accounts, ITokenService tokens, IIdentityProvider identities,
-    IOptions<JwtOptions> jwt, TimeProvider clock) : IFirstLoginVerification, IFirstLoginDeliveryQueue
+    IOptions<JwtOptions> jwt, TimeProvider clock, IOtpStateStore otpStates) : IFirstLoginVerification, IFirstLoginDeliveryQueue
 {
     private readonly byte[] key = DeriveKey(jwt.Value);
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -27,7 +27,8 @@ public sealed class FirstLoginVerificationStore(Fire3DDbContext db, IAuthStore a
         var row = await ReadAsync(user.Id, null, ct);
         var token = NewToken();
         // A live code is reused (no new email); a new password sign-in only gets a fresh challenge token.
-        if (row is not null && row.OtpExpiresAt > now && row.FailedAttempts < MaxAttempts)
+        if (row is not null && row.OtpExpiresAt > now &&
+            (await otpStates.InspectAsync(OtpStateId.FirstLogin(row.UserId, row.OtpStateId), ct)).Status == OtpCheckStatus.Available)
         {
             await ExecuteAsync("""
                 UPDATE public.first_login_verifications SET challenge_token_hash=@hash,challenge_expires_at=@expires,updated_at=@now WHERE user_id=@id
@@ -57,20 +58,17 @@ public sealed class FirstLoginVerificationStore(Fire3DDbContext db, IAuthStore a
         if (resolved.Error is not null) return new(default, resolved.Error);
         await using var tx = resolved.Transaction!;
         var row = resolved.Row!;
-        if (row.FailedAttempts >= MaxAttempts) return Locked(row, now);
         if (row.OtpExpiresAt <= now)
             return new(default, new AuthError("FIRST_LOGIN_CODE_EXPIRED", "The code has expired. Request a new one.", 400,
                 Extensions: new Dictionary<string, object?> { ["resendAfterSeconds"] = ResendAfter(row, now) }));
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(HashCode(row.UserId, row.OtpVersion, code)), Encoding.ASCII.GetBytes(row.OtpHash)))
-        {
-            var attempts = row.FailedAttempts + 1;
-            await ExecuteAsync("UPDATE public.first_login_verifications SET failed_attempts=@attempts,updated_at=@now WHERE user_id=@id",
-                [Param("attempts", attempts), Param("now", now), Param("id", row.UserId)], ct);
-            await tx.CommitAsync(ct);
-            return attempts >= MaxAttempts ? Locked(row with { FailedAttempts = attempts }, now)
-                : new(default, new AuthError("FIRST_LOGIN_CODE_INVALID", "The code is not correct.", 400,
-                    Extensions: new Dictionary<string, object?> { ["attemptsRemaining"] = MaxAttempts - attempts }));
-        }
+        var check = await otpStates.VerifyAsync(OtpStateId.FirstLogin(row.UserId, row.OtpStateId), HashCode(row.UserId, row.OtpVersion, code), ct);
+        if (check.Status == OtpCheckStatus.Missing)
+            return new(default, new AuthError("FIRST_LOGIN_CODE_EXPIRED", "The code has expired. Request a new one.", 400,
+                Extensions: new Dictionary<string, object?> { ["resendAfterSeconds"] = ResendAfter(row, now) }));
+        if (check.Status == OtpCheckStatus.Locked) return Locked(row, now);
+        if (check.Status != OtpCheckStatus.Matched)
+            return new(default, new AuthError("FIRST_LOGIN_CODE_INVALID", "The code is not correct.", 400,
+                Extensions: new Dictionary<string, object?> { ["attemptsRemaining"] = MaxAttempts - check.FailedAttempts }));
         return await CompleteAsync(tx, resolved.User!, null, now, ct);
     }
 
@@ -127,14 +125,24 @@ public sealed class FirstLoginVerificationStore(Fire3DDbContext db, IAuthStore a
                   ORDER BY j.created_at FOR UPDATE SKIP LOCKED LIMIT 1)
                 UPDATE public.first_login_email_jobs j SET status='Leased',lease_token=@lease,lease_until=@until,attempts=attempts+1
                   FROM candidate x WHERE j.id=x.id
-                RETURNING j.id,j.email,j.lease_token,j.attempts,j.otp_ciphertext,j.otp_nonce,j.otp_tag
+                RETURNING j.id,j.email,j.lease_token,j.attempts,j.otp_ciphertext,j.otp_nonce,j.otp_tag,j.user_id,j.otp_version
                 """);
             command.Parameters.AddRange(new NpgsqlParameter[] {Param("now", now), Param("lease", Guid.NewGuid()), Param("until", now.AddMinutes(2))});
             await using var reader = await command.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) return null;
             var (id, email, lease, attempt) = (reader.GetGuid(0), reader.GetString(1), reader.GetGuid(2), reader.GetInt32(3));
             var (ciphertext, nonce, tag) = ((byte[])reader[4], (byte[])reader[5], (byte[])reader[6]);
+            var userId = reader.GetGuid(7);
+            var version = reader.GetInt32(8);
             await reader.DisposeAsync();
+            var row = await ReadAsync(userId, null, ct);
+            if (row is null || row.OtpVersion != version || row.OtpExpiresAt <= Now ||
+                (await otpStates.InspectAsync(OtpStateId.FirstLogin(userId, row.OtpStateId), ct)).Status != OtpCheckStatus.Available)
+            {
+                await NonQueryAsync("UPDATE public.first_login_email_jobs SET status='Dead',lease_token=NULL,lease_until=NULL WHERE id=@id AND lease_token=@lease",
+                    [Param("id", id), Param("lease", lease)], ct);
+                return null;
+            }
             try { return new(id, email, Decrypt(ciphertext, nonce, tag), lease, attempt); }
             catch (CryptographicException)
             {
@@ -167,27 +175,30 @@ public sealed class FirstLoginVerificationStore(Fire3DDbContext db, IAuthStore a
         var version = (row?.OtpVersion ?? 0) + 1;
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
         var encrypted = Encrypt(code);
+        var stateId = Guid.NewGuid();
         await ExecuteAsync("""
-            INSERT INTO public.first_login_verifications(user_id,challenge_token_hash,challenge_expires_at,otp_hash,otp_version,otp_expires_at,
-              failed_attempts,last_sent_at,send_window_started_at,sends_in_window,created_at,updated_at)
-            VALUES(@id,@hash,@challengeExpires,@otp,@version,@otpExpires,0,@now,@window,@sends,@now,@now)
+            INSERT INTO public.first_login_verifications(user_id,challenge_token_hash,challenge_expires_at,otp_hash,failed_attempts,otp_state_id,otp_version,otp_expires_at,
+              last_sent_at,send_window_started_at,sends_in_window,created_at,updated_at)
+            VALUES(@id,@hash,@challengeExpires,NULL,NULL,@state,@version,@otpExpires,@now,@window,@sends,@now,@now)
             ON CONFLICT(user_id) DO UPDATE SET challenge_token_hash=EXCLUDED.challenge_token_hash,challenge_expires_at=EXCLUDED.challenge_expires_at,
-              otp_hash=EXCLUDED.otp_hash,otp_version=EXCLUDED.otp_version,otp_expires_at=EXCLUDED.otp_expires_at,failed_attempts=0,
+              otp_hash=NULL,failed_attempts=NULL,otp_state_id=EXCLUDED.otp_state_id,otp_version=EXCLUDED.otp_version,otp_expires_at=EXCLUDED.otp_expires_at,
               last_sent_at=EXCLUDED.last_sent_at,send_window_started_at=EXCLUDED.send_window_started_at,sends_in_window=EXCLUDED.sends_in_window,updated_at=EXCLUDED.updated_at;
             UPDATE public.first_login_email_jobs SET status='Dead',lease_token=NULL,lease_until=NULL WHERE user_id=@id AND status IN('Pending','Leased');
             INSERT INTO public.first_login_email_jobs(id,user_id,otp_version,email,otp_ciphertext,otp_nonce,otp_tag,status,attempts,available_at,created_at)
             VALUES(@job,@id,@version,@email,@cipher,@nonce,@tag,'Pending',0,@now,@now);
             """, [Param("id", user.Id), Param("hash", Sha256(token)), Param("challengeExpires", now.Add(ChallengeLifetime)),
-                Param("otp", HashCode(user.Id, version, code)), Param("version", version), Param("otpExpires", now.Add(CodeLifetime)), Param("now", now),
+                Param("state", stateId), Param("version", version), Param("otpExpires", now.Add(CodeLifetime)), Param("now", now),
                 Param("window", windowOpen ? row!.SendWindowStartedAt : now), Param("sends", windowOpen ? row!.SendsInWindow + 1 : 1),
                 Param("job", Guid.NewGuid()), Param("email", user.Email), Param("cipher", encrypted.Ciphertext), Param("nonce", encrypted.Nonce),
                 Param("tag", encrypted.Tag)], ct);
+        await otpStates.CreateAsync(OtpStateId.FirstLogin(user.Id, stateId), HashCode(user.Id, version, code), new DateTimeOffset(now.Add(CodeLifetime)), ct);
         return AuthResult<FirstLoginChallenge>.Ok(new(token, now.Add(ChallengeLifetime), now.Add(CodeLifetime), EmailHint(user.Email), (int)ResendCooldown.TotalSeconds));
     }
 
     // Verified: the email is proved, the password must change next. Opens the restricted session.
     private async Task<AuthResult<LoginResponse>> CompleteAsync(IAuthTransaction tx, User user, string? linkUid, DateTime now, CancellationToken ct)
     {
+        var row = await ReadAsync(user.Id, null, ct);
         await db.Users.Where(x => x.Id == user.Id).ExecuteUpdateAsync(s => s
             .SetProperty(x => x.EmailVerifiedAt, now).SetProperty(x => x.FirstLoginStep, ChangePassword)
             .SetProperty(x => x.LastLoginAt, now).SetProperty(x => x.UpdatedAt, now)
@@ -209,6 +220,11 @@ public sealed class FirstLoginVerificationStore(Fire3DDbContext db, IAuthStore a
         await accounts.WriteAuditAsync(user, "Login", user.Id, now, ct);
         var access = tokens.CreateAccessToken(user, family, now);
         await tx.CommitAsync(ct);
+        if (row is not null)
+        {
+            try { await otpStates.DeleteAsync(OtpStateId.FirstLogin(user.Id, row.OtpStateId), CancellationToken.None); }
+            catch (OtpStoreUnavailableException) { /* Account completion committed; never undo it for cleanup failure. */ }
+        }
         return AuthResult<LoginResponse>.Ok(new(access.Value, refresh, GoogleAuthRules.ToAccount(user)));
     }
 
@@ -248,14 +264,14 @@ public sealed class FirstLoginVerificationStore(Fire3DDbContext db, IAuthStore a
         try
         {
             await using var command = Command("""
-                SELECT user_id,challenge_token_hash,challenge_expires_at,otp_hash,otp_version,otp_expires_at,failed_attempts,last_sent_at,send_window_started_at,sends_in_window
+                SELECT user_id,challenge_token_hash,challenge_expires_at,otp_state_id,otp_version,otp_expires_at,last_sent_at,send_window_started_at,sends_in_window
                 FROM public.first_login_verifications WHERE user_id=@id AND (@hash::text IS NULL OR challenge_token_hash=@hash) FOR UPDATE
                 """);
             command.Parameters.AddRange(new NpgsqlParameter[] {Param("id", userId), new NpgsqlParameter("hash", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)tokenHash ?? DBNull.Value }});
             await using var reader = await command.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) return null;
-            return new(reader.GetGuid(0), reader.GetString(1), reader.GetDateTime(2), reader.GetString(3), reader.GetInt32(4), reader.GetDateTime(5),
-                reader.GetInt32(6), reader.GetDateTime(7), reader.GetDateTime(8), reader.GetInt32(9));
+            return new(reader.GetGuid(0), reader.GetString(1), reader.GetDateTime(2), reader.IsDBNull(3) ? Guid.Empty : reader.GetGuid(3), reader.GetInt32(4), reader.GetDateTime(5),
+                reader.GetDateTime(6), reader.GetDateTime(7), reader.GetInt32(8));
         }
         finally { await db.Database.CloseConnectionAsync(); }
     }
@@ -310,7 +326,7 @@ public sealed class FirstLoginVerificationStore(Fire3DDbContext db, IAuthStore a
     private static byte[] DeriveKey(JwtOptions options) =>
         SHA256.HashData(Encoding.UTF8.GetBytes("FET3D first login code v1\0").Concat(Convert.FromBase64String(options.SigningKey)).ToArray());
 
-    private sealed record Row(Guid UserId, string ChallengeTokenHash, DateTime ChallengeExpiresAt, string OtpHash, int OtpVersion, DateTime OtpExpiresAt,
-        int FailedAttempts, DateTime LastSentAt, DateTime SendWindowStartedAt, int SendsInWindow);
+    private sealed record Row(Guid UserId, string ChallengeTokenHash, DateTime ChallengeExpiresAt, Guid OtpStateId, int OtpVersion, DateTime OtpExpiresAt,
+        DateTime LastSentAt, DateTime SendWindowStartedAt, int SendsInWindow);
     private sealed record Resolved(IAuthTransaction? Transaction, Row? Row, User? User, AuthError? Error);
 }

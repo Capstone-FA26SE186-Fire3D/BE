@@ -107,6 +107,8 @@ public sealed class OrganizationPhoneHttpTests
     {
         await GoogleOnboardingPostgresTests.Prepare(db);
         await BackendDatabasePermissionsTests.Apply(db, "AddPreRegistrationOtp");
+        await BackendDatabasePermissionsTests.Apply(db, "FirstLoginVerification");
+        await BackendDatabasePermissionsTests.Apply(db, "RedisOtpVerification");
         await db.Sql("GRANT UPDATE ON auth_refresh_tokens TO fire3d_api;");
         await OrganizationPhoneMigrationTests.Apply(db);
     }

@@ -1,0 +1,24 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="otp-redis" name="OTP verification and delivery">
+    <mxGraphModel grid="0" page="1" pageWidth="1400" pageHeight="900">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="title" value="FET3D — OTP verification in Redis" style="text;html=1;fontSize=26;fontStyle=1;align=left;" vertex="1" parent="1"><mxGeometry x="60" y="35" width="1100" height="50" as="geometry"/></mxCell>
+        <mxCell id="app" value="Application Server — ASP.NET Core" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacing=20;fontSize=20;fontStyle=1;fillColor=#f8fafc;" vertex="1" parent="1"><mxGeometry x="300" y="150" width="670" height="330" as="geometry"/></mxCell>
+        <mxCell id="client" value="Web / Mobile&#xa;Request, resend, verify" style="rounded=1;whiteSpace=wrap;html=1;fontSize=18;" vertex="1" parent="1"><mxGeometry x="40" y="255" width="200" height="110" as="geometry"/></mxCell>
+        <mxCell id="api" value="API&#xa;Identity / challenge gates&#xa;Commit verification in DB" style="rounded=1;whiteSpace=wrap;html=1;fontSize=17;fillColor=#dae8fc;" vertex="1" parent="app"><mxGeometry x="35" y="100" width="255" height="120" as="geometry"/></mxCell>
+        <mxCell id="worker" value="Email background worker&#xa;Lease + current OTP check&#xa;Decrypt delivery payload" style="rounded=1;whiteSpace=wrap;html=1;fontSize=17;fillColor=#dae8fc;" vertex="1" parent="app"><mxGeometry x="380" y="100" width="255" height="120" as="geometry"/></mxCell>
+        <mxCell id="redis" value="Redis — OTP state&#xa;HMAC / failed attempts / fixed TTL&#xa;Registration proof replay receipt" style="rounded=1;whiteSpace=wrap;html=1;fontSize=17;fillColor=#f8cecc;" vertex="1" parent="1"><mxGeometry x="400" y="585" width="325" height="120" as="geometry"/></mxCell>
+        <mxCell id="db" value="PostgreSQL&#xa;Challenge metadata + rate windows&#xa;Proof / account / encrypted email jobs" style="shape=cylinder3;whiteSpace=wrap;html=1;fontSize=17;fillColor=#d5e8d4;size=15;" vertex="1" parent="1"><mxGeometry x="850" y="585" width="340" height="140" as="geometry"/></mxCell>
+        <mxCell id="mail" value="Mailgun&#xa;Email delivery" style="rounded=1;whiteSpace=wrap;html=1;fontSize=18;" vertex="1" parent="1"><mxGeometry x="1060" y="250" width="220" height="110" as="geometry"/></mxCell>
+        <mxCell id="e1" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;fontSize=15;" edge="1" parent="1" source="client" target="api"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" value="Create / atomic verify / cleanup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;startArrow=block;endArrow=block;fontSize=15;exitX=0.3;exitY=1;entryX=0.2;entryY=0;" edge="1" parent="1" source="api" target="redis"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="Current OTP check" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;fontSize=15;exitX=0.2;exitY=1;entryX=0.8;entryY=0;" edge="1" parent="1" source="worker" target="redis"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="Metadata / proof / account transactions" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;startArrow=block;endArrow=block;fontSize=15;exitX=0.8;exitY=1;entryX=0;entryY=0.8;" edge="1" parent="1" source="api" target="db"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="540" y="530"/><mxPoint x="790" y="530"/><mxPoint x="790" y="697"/></Array></mxGeometry></mxCell>
+        <mxCell id="e5" value="Lease / complete encrypted jobs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;startArrow=block;endArrow=block;fontSize=15;exitX=0.8;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="worker" target="db"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="Send OTP email" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;fontSize=15;" edge="1" parent="1" source="worker" target="mail"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="note" value="Redis failure: 503 OTP_STORE_UNAVAILABLE. No DB fallback. OTP verification is independent of processing Redis Streams.&#xa;New source design; production cutover requires stopping old API/workers and applying RedisOtpVerification." style="text;html=1;fontSize=16;align=left;whiteSpace=wrap;" vertex="1" parent="1"><mxGeometry x="60" y="780" width="1220" height="70" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

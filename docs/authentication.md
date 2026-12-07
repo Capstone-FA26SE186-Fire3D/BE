@@ -35,14 +35,19 @@ sequenceDiagram
     participant FE
     participant BE
     participant DB as PostgreSQL
+    participant Redis as Redis OTP state
     participant Worker as Email worker
     FE->>FE: Nhập form Trainee hoặc OrganizationUser, giữ trong bộ nhớ
     FE->>BE: request-otp(email)
     BE->>DB: Kiểm email trùng, cooldown/quota; lưu challenge và job
+    BE->>Redis: Lưu HMAC OTP + số lần sai + TTL cố định trước commit DB
     BE-->>FE: 202 nếu email mới; 409 nếu email đã có
     Worker->>DB: Claim challenge còn hiệu lực
+    Worker->>Redis: Kiểm OTP còn tồn tại, chưa khóa
     Worker->>Worker: Gửi OTP qua Mailgun
     FE->>BE: verify-otp(email, otp)
+    BE->>Redis: So khớp HMAC và đếm sai atomic
+    BE->>DB: Commit proof; Redis receipt hỗ trợ replay cùng proof
     BE-->>FE: registrationToken và expiresAt, chưa tạo account
     FE->>BE: register/trainee hoặc register/organization (toàn bộ form + proof)
     BE->>DB: Validate; consume proof, tạo identity/organization và audit atomic
@@ -52,6 +57,8 @@ sequenceDiagram
 ```
 
 Quy tắc FE/BE cho cả hai loại account:
+
+- [OTP Redis](otp-redis.md): OTP hash, hạn dùng và số lần sai lưu ở Redis; DB giữ metadata, proof và job email mã hóa. Redis lỗi trả `503 OTP_STORE_UNAVAILABLE`; readiness báo `checks.otpRedis`. Áp dụng cả đăng ký và xác minh đăng nhập lần đầu; cần cắt chuyển có kiểm soát theo migration mới.
 
 - `request-otp` và `resend-verification` cùng gọi `RequestRegistrationOtpCommand`/`RegistrationOtpStore`. Trong 60 giây trả202 nhưng không tạo job mới; sau cooldown tạo mã mới, vô hiệu challenge/proof cũ. Quota 5/email/giờ, 20/IP/giờ; vượt quota429 OTP_RATE_LIMITED cùng Retry-After. 202 không chứng minh email đã delivered.
 - OTP là chuỗi sáu số, giữ số 0 đầu, hạn 10 phút. Verify sai đủ 5 lần vô hiệu challenge. Proof hạn 15 phút, gắn email và dùng một lần trong transaction register; proof không phải access token.
