@@ -123,21 +123,21 @@ public sealed class PasswordResetPostgresTests
         Assert.True((await login.Handle(new("USER@example.test","OriginalPassword12!"),default)).IsSuccess);
         Assert.True((await login.Handle(new("user@example.test","OriginalPassword12!"),default)).IsSuccess);
         Assert.Equal(401,(await login.Handle(new("user@example.test","wrong"),default)).Error?.Status);
-        var reset=new LocalPasswordReset(db,accounts,passwords,Microsoft.Extensions.Options.Options.Create(new AuthEmailOptions { FrontendUrl="https://app.example.test" }));
-        var link=await reset.CreateLinkAsync(user.Email,default);
-        var raw=System.Web.HttpUtility.ParseQueryString(new Uri(link!).Query)["token"]!;
-        Assert.Equal(64,raw.Length);
-        Assert.NotEqual(raw,await database.Sql("SELECT token_hash FROM local_password_reset_tokens LIMIT 1"));
-        Assert.True(await reset.ResetAsync(raw,"ReplacementPassword12!",default));
-        Assert.False(await reset.ResetAsync(raw,"AnotherPassword12!",default));
+        var reset=new LocalPasswordReset(db,accounts,passwords,Microsoft.Extensions.Options.Options.Create(new JwtOptions {
+            SigningKey=Convert.ToBase64String(new byte[64]) }),new MemoryTestOtpStore());
+        var code=(await reset.CreateCodeAsync(user.Email,default))!;
+        Assert.Matches("^[0-9]{6}$",code);
+        // PostgreSQL keeps only a random marker for the issuance; the code lives in Redis as an HMAC.
+        Assert.Matches("^[a-f0-9]{64}$",(string)(await database.Sql("SELECT token_hash FROM local_password_reset_tokens LIMIT 1"))!);
+        Assert.Equal(PasswordResetOutcome.Reset,await reset.ResetAsync(user.Email,code,"ReplacementPassword12!",default));
+        Assert.Equal(PasswordResetOutcome.Expired,await reset.ResetAsync(user.Email,code,"AnotherPassword12!",default));
         Assert.Equal(0L,await database.Sql("SELECT count(*) FROM auth_refresh_tokens WHERE revoked_at IS NULL"));
         Assert.Equal(401,(await login.Handle(new(user.Email,"OriginalPassword12!"),default)).Error?.Status);
         Assert.True((await login.Handle(new(user.Email,"ReplacementPassword12!"),default)).IsSuccess);
 
-        link=await reset.CreateLinkAsync(user.Email,default);
-        raw=System.Web.HttpUtility.ParseQueryString(new Uri(link!).Query)["token"]!;
+        code=(await reset.CreateCodeAsync(user.Email,default))!;
         await database.Sql("ALTER TABLE audit_logs ADD CONSTRAINT fail_new_audit CHECK (actor_type='Impossible') NOT VALID");
-        await Assert.ThrowsAsync<DbUpdateException>(()=>reset.ResetAsync(raw,"MustNotPersist12!",default));
+        await Assert.ThrowsAsync<DbUpdateException>(()=>reset.ResetAsync(user.Email,code,"MustNotPersist12!",default));
         await using var fresh=database.Context();
         var current=await new AuthStore(fresh).FindUserAsync(user.Id,default);
         Assert.True(passwords.Verify(current!,"ReplacementPassword12!",out _));

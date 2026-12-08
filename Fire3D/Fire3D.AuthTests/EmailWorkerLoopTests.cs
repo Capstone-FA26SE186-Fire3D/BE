@@ -240,7 +240,7 @@ public sealed class EmailWorkerLoopTests
             _=>throw new InvalidOperationException(method)
         });
         var accounts=ResetProxy.For<IAuthStore>((method,_)=>method=="FindUserByEmailAsync"?Task.FromResult(user):throw new InvalidOperationException(method));
-        var reset=ResetProxy.For<ILocalPasswordReset>((method,_)=>method=="CreateLinkAsync"?link():throw new InvalidOperationException(method));
+        var reset=ResetProxy.For<ILocalPasswordReset>((method,_)=>method=="CreateCodeAsync"?link():throw new InvalidOperationException(method));
         var log=new CapturedLog<PasswordResetWorker>();
         var scopes=WorkerHarness.Scopes(s=>s.AddSingleton(queue).AddSingleton(accounts).AddSingleton(reset).AddSingleton<IEmailService>(mail));
         return (new PasswordResetWorker(scopes,Enabled,log),log);
@@ -249,21 +249,21 @@ public sealed class EmailWorkerLoopTests
 
     [Theory]
     [InlineData("active",1)]
-    [InlineData("inactive",0)] // A disabled or deleted account never receives a link; the job closes without enumeration.
+    [InlineData("inactive",0)] // A disabled or deleted account never receives a code; the job closes without enumeration.
     [InlineData("deleted",0)]
     [InlineData("missing",0)]
     [InlineData("no-link",0)]  // The account lost its local password before sending.
-    public async Task Reset_worker_mails_a_link_only_to_an_active_account_and_always_closes_the_job(string account,int mails)
+    public async Task Reset_worker_mails_a_code_only_to_an_active_account_and_always_closes_the_job(string account,int mails)
     {
         var outcome=new Outcome();var mail=new Mail();var links=0;
         var user=account switch{"inactive"=>Account(active:false),"deleted"=>Account(deleted:true),"missing"=>null,_=>Account()};
         var (worker,_)=Reset(outcome,new ResetEmailJob(Guid.NewGuid(),Recipient,Guid.NewGuid(),1),user,
-            ()=>{links++;return Task.FromResult(account=="no-link"?null:"https://example.test/reset-password?token=abc");},mail);
+            ()=>{links++;return Task.FromResult(account=="no-link"?null:"024680");},mail);
         await WorkerHarness.Run(worker,outcome.Done.Task);
         Assert.Equal("complete",outcome.Result);
         Assert.Equal(mails,mail.Sent.Count);
         Assert.Equal(account is "active" or "no-link"?1:0,links);
-        if(mails==1){Assert.Equal(PasswordResetWorker.Subject,mail.Sent[0].Subject);Assert.Contains("token=abc",mail.Sent[0].Html);}
+        if(mails==1){Assert.Equal(PasswordResetWorker.Subject,mail.Sent[0].Subject);Assert.Contains("024680",mail.Sent[0].Html);}
         Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
     }
 
@@ -272,6 +272,7 @@ public sealed class EmailWorkerLoopTests
     [InlineData("reset-transient",false)]
     [InlineData("permanent",true)]
     [InlineData("provider-down",false)]
+    [InlineData("otp-store-down",false)] // Redis down: no code was issued, the job is retried.
     public async Task Reset_worker_maps_permanent_reset_and_provider_errors_to_a_permanent_failure(string failure,bool permanent)
     {
         var outcome=new Outcome();var job=new ResetEmailJob(Guid.NewGuid(),Recipient,Guid.NewGuid(),4);
@@ -279,14 +280,15 @@ public sealed class EmailWorkerLoopTests
         {
             "reset-permanent"=>()=>throw new PasswordResetException("RESET_NOT_AVAILABLE","unavailable",400,true),
             "reset-transient"=>()=>throw PasswordResetException.Unavailable(),
-            _=>()=>Task.FromResult<string?>("https://example.test/reset-password?token=secret-link")
+            "otp-store-down"=>()=>throw new OtpStoreUnavailableException(),
+            _=>()=>Task.FromResult<string?>("975310")
         };
         var (worker,log)=Reset(outcome,job,Account(),link,new Mail{Send=_=>throw Failure(failure)});
         await WorkerHarness.Run(worker,outcome.Done.Task);
         Assert.Equal("fail:"+permanent,outcome.Result);
         var warning=Assert.Single(log.Entries,x=>x.Level==LogLevel.Warning).Message;
         Assert.Contains(job.Id.ToString(),warning);Assert.Contains("attempt 4",warning);
-        Assert.DoesNotContain(Recipient,log.All());Assert.DoesNotContain("secret-link",log.All());
+        Assert.DoesNotContain(Recipient,log.All());Assert.DoesNotContain("975310",log.All());
     }
 
     [Fact]
@@ -294,7 +296,7 @@ public sealed class EmailWorkerLoopTests
     {
         var outcome=new Outcome();var mail=new Mail();
         var (worker,log)=Reset(outcome,new ResetEmailJob(Guid.NewGuid(),Recipient,Guid.NewGuid(),1),Account(),
-            ()=>Task.FromResult<string?>("https://example.test/reset-password?token=abc"),mail,()=>new TimeoutException());
+            ()=>Task.FromResult<string?>("024680"),mail,()=>new TimeoutException());
         await WorkerHarness.Run(worker,outcome.Done.Task);
         Assert.Equal("Password reset queue polling failed (TimeoutException).",Assert.Single(log.Entries).Message);
         Assert.Equal("complete",outcome.Result);Assert.Single(mail.Sent);
@@ -309,7 +311,7 @@ public sealed class EmailWorkerLoopTests
 
         var inFlight=WorkerHarness.Signal();var stopped=new Outcome();
         var (second,_)=Reset(stopped,new ResetEmailJob(Guid.NewGuid(),Recipient,Guid.NewGuid(),1),Account(),
-            ()=>Task.FromResult<string?>("https://example.test/reset-password?token=abc"),
+            ()=>Task.FromResult<string?>("024680"),
             new Mail{Send=ct=>{inFlight.TrySetResult();return WorkerHarness.UntilStopped(ct);}});
         await WorkerHarness.Run(second,inFlight.Task);
         Assert.Null(stopped.Result);Assert.True(second.ExecuteTask!.IsCompletedSuccessfully);

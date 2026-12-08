@@ -26,7 +26,7 @@ Nguồn sản phẩm: FR-AUTH-01,04–13 và workflow §2 trong Docs. Nguồn th
 | PUT | `/api/auth/devices` | ✅ | Bearer + X-Installation-Key; UUID/token binding |
 | DELETE | `/api/auth/devices/{deviceUuid}` | ✅ | Bearer + X-Installation-Key; revoke push binding |
 | POST | `/api/auth/forgot-password` | ✅ | Public; email; 202 chung, Google-only không tự tạo password |
-| POST | `/api/auth/reset-password` | ✅ | Public; reset token + newPassword; one-use/revoke/audit |
+| POST | `/api/auth/reset-password` | ✅ | Public; email + mã OTP 6 số (Redis, 10 phút, sai 5 lần khóa) + newPassword; one-use/revoke/audit |
 | POST | `/api/auth/change-password` | ✅ | Bearer + currentPassword/newPassword; live family kiểm dưới khóa |
 | POST | `/api/auth/google/onboarding/complete` | ✅ | Public + proof15m; trainee/organization (alias tên role);201 authentication; cùng input replay409 AlreadyCompleted → exchange recovery |
 | POST | `/api/me/link-google` | ✅ | Bearer + currentPassword + Google token; giữ role/tenant/email |

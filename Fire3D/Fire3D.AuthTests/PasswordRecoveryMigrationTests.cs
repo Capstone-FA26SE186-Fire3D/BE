@@ -33,17 +33,16 @@ public sealed partial class AuthIntegrationTests
             (await client.PostAsJsonAsync("/api/auth/forgot-password", new ForgotPasswordCommand("admin@example.test"))).StatusCode);
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM password_reset_email_jobs WHERE email='admin@example.test'"));
 
-        // The email worker is disabled in tests; create the link through the same runtime identity the worker uses.
-        string link;
+        // The email worker is disabled in tests; create the code through the same runtime identity the worker uses.
+        string code;
         using (var scope = factory!.Services.CreateScope())
-            link = await scope.ServiceProvider.GetRequiredService<ILocalPasswordReset>().CreateLinkAsync("admin@example.test", default)
-                ?? throw new InvalidOperationException("Eligible admin did not receive a reset link.");
-        var token = link[(link.IndexOf("token=", StringComparison.Ordinal) + 6)..];
+            code = await scope.ServiceProvider.GetRequiredService<ILocalPasswordReset>().CreateCodeAsync("admin@example.test", default)
+                ?? throw new InvalidOperationException("Eligible admin did not receive a reset code.");
         const string resetPassword = "reset-pass-1";
         Assert.Equal(HttpStatusCode.NoContent,
-            (await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordCommand(token, resetPassword))).StatusCode);
+            (await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordCommand("admin@example.test", code, resetPassword))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,
-            (await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordCommand(token, "reset-pass-2"))).StatusCode);
+            (await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordCommand("admin@example.test", code, "reset-pass-2"))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await client.PostAsJsonAsync("/api/auth/refresh", new RefreshRequest(stale.RefreshToken))).StatusCode);
 

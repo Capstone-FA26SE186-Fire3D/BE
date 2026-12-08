@@ -367,7 +367,7 @@ public sealed class AuthController(ISender sender, IAvatarService? avatars = nul
     }
 
     /// <summary>
-    /// Gửi hướng dẫn đặt lại mật khẩu qua email. Không cần Bearer.
+    /// Gửi mã OTP 6 số đặt lại mật khẩu qua email. Không cần Bearer.
     /// </summary>
     /// <remarks>Body: email hợp lệ, tối đa 254 ký tự. Trả 202 cho cả email có và không có tài khoản;
     /// 202 chỉ xác nhận đã nhận yêu cầu, không đảm bảo email đã được gửi.
@@ -384,13 +384,14 @@ public sealed class AuthController(ISender sender, IAvatarService? avatars = nul
     {
         var result = await sender.Send(command, ct);
         if (!result.IsSuccess) return ResetProblem(result.Error!);
-        return Accepted(new { message = "Nếu tài khoản đủ điều kiện, hướng dẫn đặt lại mật khẩu sẽ được gửi đến email của bạn." });
+        return Accepted(new { message = "Nếu tài khoản đủ điều kiện, mã đặt lại mật khẩu sẽ được gửi đến email của bạn." });
     }
 
-    /// <summary>Đổi mật khẩu local bằng token email và thu hồi tất cả phiên Fire3D.</summary>
-    /// <remarks>Không cần Bearer. Body: token (64 ký tự hex), newPassword (6–128 ký tự).
-    /// Token hết hạn sau 30 phút, chỉ dùng một lần. 400: token/mật khẩu sai; 204: thành công.
-    /// Không gửi mật khẩu/token vào log. Token Firebase oobCode cũ không dùng được.</remarks>
+    /// <summary>Đổi mật khẩu local bằng mã OTP trong email và thu hồi tất cả phiên Fire3D.</summary>
+    /// <remarks>Không cần Bearer. Body: email, code (6 chữ số), newPassword (6–128 ký tự).
+    /// Mã hết hạn sau 10 phút, chỉ dùng một lần; chỉ mã mới nhất có hiệu lực. 204: thành công.
+    /// 400: INVALID_EMAIL, INVALID_PASSWORD, INVALID_RESET_CODE (sai mã), RESET_CODE_EXPIRED (hết hạn, đã thay hoặc không có mã),
+    /// RESET_CODE_LOCKED (sai 5 lần). 503 OTP_STORE_UNAVAILABLE khi Redis OTP không dùng được.</remarks>
     [HttpPost("reset-password")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

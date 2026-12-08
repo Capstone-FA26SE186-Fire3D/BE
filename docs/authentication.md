@@ -13,7 +13,7 @@ Personal phone policy bổ sung07/10/2026: canonical phone unique giữa mọi u
 - Trainee đăng ký local với email, username, password và confirm password. OrganizationUser đăng ký với email/password và hồ sơ organization; username cá nhân tùy chọn. Client không tự chọn role/tenant.
 - Google identity mới phải qua onboarding ngắn hạn và chọn Trainee hoặc OrganizationUser. Identity đã liên kết đăng nhập theo role/tenant hiện có. Không tự nối tài khoản chỉ vì email trùng.
 - Trainee username lowercase, duy nhất toàn hệ thống và hoàn tất lúc đăng ký/onboarding; không yêu cầu username ở game start.
-- Forgot/Reset Password là một luồng: email link một lần đặt mật khẩu mới. Change Password là luồng trong phiên đăng nhập, xác minh mật khẩu hiện tại rồi nhận mật khẩu mới. Cả hai thu hồi các refresh session theo contract; chỉ reset gửi Mailgun.
+- Forgot/Reset Password là một luồng: email chứa mã OTP 6 số (Redis, 10 phút, sai 5 lần khóa), nhập mã cùng mật khẩu mới. Change Password là luồng trong phiên đăng nhập, xác minh mật khẩu hiện tại rồi nhận mật khẩu mới. Cả hai thu hồi các refresh session theo contract; chỉ reset gửi Mailgun.
 - Google UID nullable/unique khi liên kết. Link Google vào tài khoản local cần chứng minh đã xác thực tài khoản local; không tự động link.
 
 ## Hiện trạng source BE trên nhánh triển khai (không suy ra deployment/main)
@@ -130,7 +130,7 @@ Nguồn: [ExchangeFirebaseTokenCommand](../Fire3D/Fire3D.Application/Authenticat
 | Local login/session | Login, refresh rotation/replay revoke, logout, logout-all và `/api/auth/me` dùng session family trong DB | Provider/deployment và client cần nghiệm thu riêng; không xóa family để bỏ validation |
 | Google | `POST /api/auth/login-firebase`; UID đã liên kết trả `Authenticated`, email local trùng trả `ACCOUNT_LINK_REQUIRED`, Google mới trả `OnboardingRequired` và không tự tạo tài khoản | Onboarding completion/link có source/HTTP/PostgreSQL regression; Firebase/client/deployment chưa kiểm chứng |
 | Profile | GET/PATCH cá nhân có ETag; PATCH sửa fullName/username/dob/gender/phoneNumber. GET/PATCH organization đã có cho OrganizationUser, ETag riêng. Avatar có decoder, candidate trước copy và cleanup/recovery worker. | Không coi schema Swagger trống là route thiếu; còn cần kiểm chứng provider/deployment và recovery đúng môi trường |
-| Reset password | Forgot tạo job bền vững; worker gửi Mailgun; reset tiêu thụ token, đổi hash, thu hồi phiên và ghi audit trong user transaction | Core local reset đã có code; cần đối chiếu bảng token với schema target và kiểm thử rollback/race. Chưa khẳng định Mailgun production đã gửi thật |
+| Reset password | Forgot tạo job bền vững; worker gửi Mailgun; reset kiểm mã OTP trên Redis, tiêu thụ lần phát hành, đổi hash, thu hồi phiên và ghi audit trong user transaction | Core local reset đã có code; cần đối chiếu bảng token với schema target và kiểm thử rollback/race. Chưa khẳng định Mailgun production đã gửi thật |
 | Change password | `POST /api/auth/change-password` kiểm lại live family từ JWT/account/organization dưới khóa, kiểm password, invalidate reset local/legacy qua gate và revoke/audit atomic | PostgreSQL restricted-role/race/rollback có regression; migration/deployment cần nghiệm thu riêng |
 
 Chi tiết request/response hiện tại nằm ở [API guide](api-docs.md). Chi tiết worker/token/cấu hình nằm ở [password-reset.md](password-reset.md). Không copy contract endpoint mục tiêu thành route “đang có” nếu controller chưa triển khai.
@@ -153,4 +153,4 @@ Registration and profile validation return ProblemDetails 400 with a stable `cod
 
 ## Kiểm tra
 
-Chạy auth test phù hợp theo [integration-tests.md](integration-tests.md). Bao gồm ít nhất: đăng ký role đúng và email/username collision; Google UID mới/đã liên kết/trùng email/race; onboarding retry; profile ETag; reset token hết hạn/dùng lại; change sai mật khẩu cũ; revoke session và rollback khi audit/DB lỗi. Tách test local PostgreSQL khỏi provider test thật.
+Chạy auth test phù hợp theo [integration-tests.md](integration-tests.md). Bao gồm ít nhất: đăng ký role đúng và email/username collision; Google UID mới/đã liên kết/trùng email/race; onboarding retry; profile ETag; mã reset sai/hết hạn/dùng lại/khóa sau 5 lần; change sai mật khẩu cũ; revoke session và rollback khi audit/DB lỗi. Tách test local PostgreSQL khỏi provider test thật.
