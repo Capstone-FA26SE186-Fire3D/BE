@@ -38,7 +38,7 @@ Dung endpoint Mailgun dung region cua domain. Domain EU dung endpoint EU thay vi
 1. Domain `mg.fet3d.io.vn` phai verified va `From` phai thuoc domain nay.
 2. Xac nhan API key va API region trung nhau, tai khoan duoc phep gui, va Mailgun sending logs co request ID tu BE.
 3. Phan biet `accepted` cua Mailgun voi `delivered`, `rejected`, `bounced`, suppressed va spam trong Mailgun event log va inbox.
-4. Gui mot email nghiem thu toi hop thu duoc phep, doi chieu job, Mailgun event va inbox. Nhap OTP vao verify-otp, dung registrationToken de register, sau do login. Test resend sau cooldown: ma cu bi tu choi. Forgot/reset password la luong rieng cho account da co; link reset khong la OTP registration. Khong gui mail that chi de kiem tra tai lieu.
+4. Gui mot email nghiem thu toi hop thu duoc phep, doi chieu job, Mailgun event va inbox. Nhap OTP vao verify-otp, dung registrationToken de register, sau do login. Test resend sau cooldown: ma cu bi tu choi. Forgot/reset password la luong rieng cho account da co; ma reset (6 so, Redis) khac OTP registration. Khong gui mail that chi de kiem tra tai lieu.
 
 ## Thu tu uu tien cau hinh .NET
 

@@ -110,7 +110,7 @@ public class PasswordResetTests
         var services=new ServiceCollection();services.AddLogging();services.AddControllers();
         using var sp=services.BuildServiceProvider();
         var controller=new AuthController(sender){ControllerContext=new(){HttpContext=new DefaultHttpContext{RequestServices=sp}}};
-        var result=reset?await controller.ResetPassword(new("code","LongPassword12!"),default):await controller.ForgotPassword(new("@"),default);
+        var result=reset?await controller.ResetPassword(new("a@example.test","123456","LongPassword12!"),default):await controller.ForgotPassword(new("@"),default);
         var problem=Assert.IsType<ObjectResult>(result);Assert.Equal(status,problem.StatusCode);
         Assert.Equal("TEST",Assert.IsType<ProblemDetails>(problem.Value).Extensions["code"]);
     }
@@ -119,7 +119,7 @@ public class PasswordResetTests
     {
         var sender=ResetProxy.For<ISender>((_,_)=>Task.FromResult(AuthResult<bool>.Ok(true)));
         var controller=new AuthController(sender);
-        var result=reset?await controller.ResetPassword(new("code","LongPassword12!"),default):await controller.ForgotPassword(new("a@example.test"),default);
+        var result=reset?await controller.ResetPassword(new("a@example.test","123456","LongPassword12!"),default):await controller.ForgotPassword(new("a@example.test"),default);
         Assert.Equal(status,result is ObjectResult o?o.StatusCode:((StatusCodeResult)result).StatusCode);
     }
     private sealed class Transport(HttpStatusCode status,string body) : HttpMessageHandler
@@ -158,13 +158,15 @@ public class PasswordResetTests
         Assert.Throws<InvalidOperationException>(() => new AuthEmailOptions { VerificationUrl = "https://api.example.test/?token=bad" }.GetVerificationPageBaseUrl());
     }
     [Fact]
-    public void Reset_email_is_vietnamese_and_encodes_the_link()
+    public void Reset_email_is_vietnamese_and_shows_the_code_without_a_link()
     {
-        var html=Fire3D.Infrastructure.Workers.PasswordResetWorker.Html("https://app.example.test/reset-password?token=ab&x=\"<y>");
+        var html=Fire3D.Infrastructure.Workers.PasswordResetWorker.Html("012345");
         Assert.Equal("[FET3D] Đặt lại mật khẩu",Fire3D.Infrastructure.Workers.PasswordResetWorker.Subject);
         Assert.Contains("lang=\"vi\"",html);
-        Assert.Contains("href=\"https://app.example.test/reset-password?token=ab&amp;x=&quot;&lt;y&gt;\"",html);
-        Assert.Contains("30 phút",html);
+        Assert.Contains(">012345</p>",html);
+        Assert.DoesNotContain("href=",html);
+        Assert.Contains("10 phút",html);
+        Assert.Contains("&lt;b&gt;",Fire3D.Infrastructure.Workers.PasswordResetWorker.Html("<b>"));
         Assert.DoesNotContain("Reset password",html);
     }
 }

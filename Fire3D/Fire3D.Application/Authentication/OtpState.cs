@@ -5,6 +5,7 @@ public readonly record struct OtpStateId(string Value)
 {
     public static OtpStateId Registration(Guid challenge) => new($"registration:{challenge:N}");
     public static OtpStateId FirstLogin(Guid user, Guid issuance) => new($"first-login:{user:N}:{issuance:N}");
+    public static OtpStateId PasswordReset(Guid user, Guid issuance) => new($"password-reset:{user:N}:{issuance:N}");
     public OtpStateId Replay() => new(Value + ":proof-replay");
 }
 

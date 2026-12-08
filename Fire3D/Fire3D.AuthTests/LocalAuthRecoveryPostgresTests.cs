@@ -15,8 +15,13 @@ public sealed class LocalAuthRecoveryPostgresTests
     private const string OldPassword = "old-password";
     private const string NewPassword = "new-password";
 
+    private const string Email = "owner@example.test";
+    // Shared by every Recovery() in a test, like the one Redis behind every request; keys are per issuance.
+    private static readonly MemoryTestOtpStore Otp = new();
+
     private static LocalPasswordReset Recovery(Fire3D.Infrastructure.Persistence.Fire3DDbContext context) =>
-        new(context, new AuthStore(context), Passwords, Options.Create(new AuthEmailOptions { FrontendUrl = "https://example.test" }));
+        new(context, new AuthStore(context), Passwords,
+            Options.Create(new JwtOptions { SigningKey = Convert.ToBase64String(new byte[64]) }), Otp);
 
     private static async Task Prepare(BillingDatabase database)
     {
@@ -94,14 +99,15 @@ public sealed class LocalAuthRecoveryPostgresTests
             await using var context = database.Context();
             await AssumeRuntime(context);
             var recovery = Recovery(context);
-            var first = await recovery.CreateLinkAsync("owner@example.test", default);
-            var second = await recovery.CreateLinkAsync("owner@example.test", default);
-            var token = new Uri(first!).Query.Split('=')[1];
-            var secondToken = new Uri(second!).Query.Split('=')[1];
-            Assert.True(await recovery.ResetAsync(token, NewPassword, default));
-            Assert.False(await recovery.ResetAsync(token, OldPassword, default));
-            Assert.False(await recovery.ResetAsync(secondToken, OldPassword, default));
-            Assert.Equal(2L, await database.Scalar("SELECT count(*) FROM local_password_reset_tokens WHERE used_at IS NOT NULL"));
+            var first = (await recovery.CreateCodeAsync(Email, default))!;
+            string second;
+            do second = (await recovery.CreateCodeAsync(Email, default))!; while (second == first);
+            Assert.Matches("^[0-9]{6}$", second);
+            // Only the newest code works; the replaced one is just a wrong code.
+            Assert.Equal(PasswordResetOutcome.Invalid, await recovery.ResetAsync(Email, first, NewPassword, default));
+            Assert.Equal(PasswordResetOutcome.Reset, await recovery.ResetAsync(Email, second, NewPassword, default));
+            Assert.Equal(PasswordResetOutcome.Expired, await recovery.ResetAsync(Email, second, OldPassword, default));
+            Assert.Equal(0L, await database.Scalar("SELECT count(*) FROM local_password_reset_tokens WHERE used_at IS NULL"));
             Assert.Equal(1L, await database.Scalar($"SELECT count(*) FROM auth_refresh_tokens WHERE user_id='{BillingDatabase.Other}' AND revoked_at IS NULL"));
         }
         finally { await DropRuntime(database); }
@@ -117,10 +123,9 @@ public sealed class LocalAuthRecoveryPostgresTests
             await using var context = database.Context();
             await AssumeRuntime(context);
             var recovery = Recovery(context);
-            var link = await recovery.CreateLinkAsync("owner@example.test", default);
-            var token = new Uri(link!).Query.Split('=')[1];
+            var code = (await recovery.CreateCodeAsync(Email, default))!;
             await database.Sql("ALTER TABLE audit_logs ADD CONSTRAINT reject_audit CHECK (false) NOT VALID");
-            await Assert.ThrowsAsync<DbUpdateException>(() => recovery.ResetAsync(token, NewPassword, default));
+            await Assert.ThrowsAsync<DbUpdateException>(() => recovery.ResetAsync(Email, code, NewPassword, default));
             await using var fresh = database.Context();
             Assert.True(Passwords.Verify((await new AuthStore(fresh).FindUserAsync(BillingDatabase.Owner, default))!, OldPassword, out _));
             Assert.Equal(1L, await database.Scalar("SELECT count(*) FROM local_password_reset_tokens WHERE used_at IS NULL"));
@@ -137,15 +142,14 @@ public sealed class LocalAuthRecoveryPostgresTests
         try
         {
             await using var context = database.Context();
-            var link = await Recovery(context).CreateLinkAsync("owner@example.test", default);
-            var token = new Uri(link!).Query.Split('=')[1];
+            var code = (await Recovery(context).CreateCodeAsync(Email, default))!;
             var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
             {
                 await using var request = database.Context();
                 await AssumeRuntime(request);
-                return await Recovery(request).ResetAsync(token, NewPassword, default);
+                return await Recovery(request).ResetAsync(Email, code, NewPassword, default);
             }));
-            Assert.Single(results, result => result);
+            Assert.Single(results, result => result == PasswordResetOutcome.Reset);
             Assert.Equal(1L, await database.Scalar("SELECT count(*) FROM audit_logs WHERE action='Update'"));
         }
         finally { await DropRuntime(database); }
@@ -186,7 +190,7 @@ public sealed class LocalAuthRecoveryPostgresTests
     }
 
     [BillingPostgresFact]
-    public async Task Disabled_organization_cannot_generate_or_consume_a_reset_link()
+    public async Task Disabled_organization_cannot_generate_or_consume_a_reset_code()
     {
         await using var database = await BillingDatabase.Create(false);
         await Prepare(database);
@@ -194,10 +198,10 @@ public sealed class LocalAuthRecoveryPostgresTests
         {
             await using var context = database.Context();
             var recovery = Recovery(context);
-            var link = await recovery.CreateLinkAsync("owner@example.test", default);
+            var code = (await recovery.CreateCodeAsync(Email, default))!;
             await database.Sql($"UPDATE organizations SET is_active=false WHERE id='{BillingDatabase.Org}'");
-            Assert.Null(await recovery.CreateLinkAsync("owner@example.test", default));
-            Assert.False(await recovery.ResetAsync(new Uri(link!).Query.Split('=')[1], NewPassword, default));
+            Assert.Null(await recovery.CreateCodeAsync(Email, default));
+            Assert.NotEqual(PasswordResetOutcome.Reset, await recovery.ResetAsync(Email, code, NewPassword, default));
             Assert.Equal(1L, await database.Scalar("SELECT count(*) FROM local_password_reset_tokens WHERE used_at IS NULL"));
         }
         finally { await DropRuntime(database); }

@@ -12,14 +12,14 @@ public sealed class PasswordResetWorker(IServiceScopeFactory scopes, IOptions<Au
 {
     internal const string Subject = "[FET3D] Đặt lại mật khẩu";
 
-    // Vietnamese like the registration OTP email; the link lifetime matches LocalPasswordReset (30 minutes).
-    internal static string Html(string link) => $"""
+    // Vietnamese like the registration OTP email; the lifetime matches LocalPasswordReset.CodeLifetime (10 minutes).
+    internal static string Html(string code) => $"""
         <!doctype html><html lang="vi"><body style="font-family:Arial,sans-serif;color:#222">
         <h1 style="color:#d32f2f">FET3D</h1>
         <h2>Đặt lại mật khẩu</h2>
-        <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản FET3D của bạn.</p>
-        <p><a href="{WebUtility.HtmlEncode(link)}" style="display:inline-block;background:#d32f2f;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold">Đặt lại mật khẩu</a></p>
-        <p>Liên kết có hiệu lực trong 30 phút và chỉ dùng được một lần.</p>
+        <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản FET3D của bạn. Mã xác nhận là:</p>
+        <p style="font-size:32px;font-weight:bold;letter-spacing:8px">{WebUtility.HtmlEncode(code)}</p>
+        <p>Mã có hiệu lực trong 10 phút, chỉ dùng được một lần; nhập sai 5 lần thì phải yêu cầu mã mới.</p>
         <p>Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.</p>
         </body></html>
         """;
@@ -44,10 +44,11 @@ public sealed class PasswordResetWorker(IServiceScopeFactory scopes, IOptions<Au
                     if (user is { IsActive:true, DeletedAt:null })
                     {
                         var provider = scope.ServiceProvider.GetRequiredService<ILocalPasswordReset>();
-                        var link = await provider.CreateLinkAsync(job.Email,timeout.Token);
-                        if (link is null) { await queue.CompleteAsync(job,stoppingToken); continue; }
+                        // A new code per send; Redis down throws OtpStoreUnavailableException and the job is retried.
+                        var code = await provider.CreateCodeAsync(job.Email,timeout.Token);
+                        if (code is null) { await queue.CompleteAsync(job,stoppingToken); continue; }
                         await scope.ServiceProvider.GetRequiredService<IEmailService>()
-                            .SendAsync(job.Email,Subject,Html(link),timeout.Token);
+                            .SendAsync(job.Email,Subject,Html(code),timeout.Token);
                     }
                     await queue.CompleteAsync(job,stoppingToken);
                 }
@@ -56,7 +57,7 @@ public sealed class PasswordResetWorker(IServiceScopeFactory scopes, IOptions<Au
                 {
                     var delivery = ex as Fire3D.Infrastructure.Email.EmailDeliveryException;
                     await queue.FailAsync(job, ex is PasswordResetException { Permanent:true } || delivery?.IsPermanent == true, stoppingToken);
-                    // No provider response body, link, code or recipient in logs.
+                    // No provider response body, code or recipient in logs.
                     logger.LogWarning("Password reset email job {JobId} failed on attempt {Attempt}. ErrorType={ErrorType}, ProviderStatusCode={ProviderStatusCode}, ProviderRequestId={ProviderRequestId}.",
                         job.Id, job.Attempt, ex.GetType().Name, (int?)delivery?.StatusCode, delivery?.ProviderRequestId);
                 }

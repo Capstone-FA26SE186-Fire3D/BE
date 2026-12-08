@@ -1,6 +1,6 @@
 # OTP verification in Redis
 
-Registration and first-login verification use Redis for the OTP HMAC, absolute expiry and atomic failed-attempt counter.
+Registration, first-login verification and password reset (forgot password) use Redis for the OTP HMAC, absolute expiry and atomic failed-attempt counter.
 PostgreSQL owns challenge identity/version, account state, cooldown/rate windows, registration proof and durable encrypted email jobs.
 Neither store contains a plaintext OTP. Existing routes and successful response bodies are unchanged.
 
@@ -23,6 +23,10 @@ Each process reuses one multiplexer. There is no database or in-memory fallback 
 
 Keys use `fet3d:{environment}:otp:{issuance}` (the issuance is enclosed in a Redis cluster hash tag). Registration uses its
 random challenge ID; first-login uses user ID plus a fresh random issuance ID, independent of the integer display/version.
+Password reset (`password-reset:{user}:{issuance}`) uses user ID plus the `local_password_reset_tokens.id` of the issuance; its
+HMAC key is derived from `Jwt:SigningKey` with its own label. The code is generated when the worker sends the email, so the job
+holds no secret; Redis is written before the issuance row commits. Only the newest issuance of a user is checked, so an older
+email's code is simply wrong. After a successful reset the key is deleted best-effort; the used DB row already blocks reuse.
 No email address or OTP appears in a key. A failed DB transaction cannot cause a later issuance to reuse an orphan Redis key.
 
 The Redis user needs `PING`, `EVAL`, `TIME`, `EXISTS`, `HSET`, `HMGET`, `HINCRBY`, `PTTL`, `PEXPIREAT`, `DEL` on the OTP namespace.
@@ -95,7 +99,8 @@ and credentials are not included. Missing/expired keys use the existing invalid/
 the existing flow-specific codes. No new success fields or routes are introduced.
 
 `/health/ready` includes `checks.otpRedis`; failure makes readiness 503. `/health` remains process liveness.
-Redis is now a required dependency for password sign-in that needs a new first-login OTP and for registration OTP operations;
+Redis is now a required dependency for password sign-in that needs a new first-login OTP, for registration OTP operations and
+for sending/checking password reset codes (the reset worker retries the job while Redis is down);
 existing normal login and consumption of an already issued registration proof do not need OTP Redis.
 
 Email jobs are checked at claim time against current DB metadata and Redis availability/lock state. A lost/expired/locked issuance

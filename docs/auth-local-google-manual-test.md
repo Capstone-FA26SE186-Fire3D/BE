@@ -19,9 +19,9 @@ Phạm vi: hai task password recovery/session và Google exchange. Không nghi�
 ## Forgot/reset
 
 1. `POST /api/auth/forgot-password`, body `{"email":"test@example.com"}`. Kỳ vọng202 chung cho email tồn tại/không tồn tại, Google-only hoặc lifecycle không đủ điều kiện. Không suy ra email đã delivered từ202.
-2. Với local account hợp lệ và mail worker/provider test đã bật, lấy **reset token** từ email mới; không dùng OTP đăng ký hoặc token legacy GUID.
-3. `POST /api/auth/reset-password`, body `{"token":"<64 ký tự hex từ reset email>","newPassword":"<password mới>"}`. Kỳ vọng204; session và reset token khác của cùng user mất hiệu lực.
-4. Gọi lại token vừa dùng hoặc token cũ khác:400 INVALID_RESET_CODE. Token hết hạn/Google-only/account hoặc organization bị khóa không đổi password. Account khác không bị revoke.
+2. Với local account hợp lệ và mail worker/provider test đã bật, lấy **mã 6 số** trong email reset mới nhất; không dùng OTP đăng ký.
+3. `POST /api/auth/reset-password`, body `{"email":"test@example.com","code":"<6 số từ email>","newPassword":"<password mới>"}`. Kỳ vọng204; session và mã reset khác của cùng user mất hiệu lực.
+4. Gọi lại mã vừa dùng hoặc mã của email cũ hơn: 400 RESET_CODE_EXPIRED / INVALID_RESET_CODE. Sai 5 lần: 400 RESET_CODE_LOCKED, kể cả khi lần sau nhập đúng. Mã hết hạn (10 phút)/Google-only/account hoặc organization bị khóa không đổi password. Account khác không bị revoke.
 5. Trong DB test riêng: reset rows vẫn tồn tại, used_at được đánh dấu; audit và password/session/token rollback cùng nhau nếu audit lỗi. Không inject lỗi trên Supabase dùng chung.
 
 ## Google qua Firebase

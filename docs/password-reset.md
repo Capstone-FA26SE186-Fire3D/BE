@@ -14,7 +14,7 @@ chỉ cung cấp PostgreSQL; không dùng Supabase Auth. Firebase chỉ xác min
 | POST /api/auth/login | email, password | 200, accessToken/refreshToken/user | Không |
 | POST /api/auth/login-firebase | JSON string chứa Firebase ID token | 200, TokenResponse | Không |
 | POST /api/auth/forgot-password | email | 202, message chung | Không |
-| POST /api/auth/reset-password | token, newPassword | 204 | Không |
+| POST /api/auth/reset-password | email, code (6 chữ số), newPassword | 204 | Không |
 | POST /api/auth/refresh | refreshToken | 200, TokenResponse | Không |
 | GET /api/auth/me | — | 200, AccountResponse | Có |
 
@@ -30,35 +30,44 @@ explicit Google linking/onboarding completion. UID mới chỉ nhận Onboarding
 
 ## Reset mật khẩu và tài khoản Firebase cũ
 
-Docs technology mục 14.8 còn một câu trạng thái cũ nói reset handler chưa hoàn tất revoke family. Câu đó không còn đúng với source BE ở commit nêu trên: `LocalPasswordReset` khóa user, consume token, revoke session và commit cùng transaction. Giữ contract đó làm tiêu chí; xác nhận lại theo source khi commit thay đổi.
+Docs technology mục 14.8 còn một câu trạng thái cũ nói reset handler chưa hoàn tất revoke family. Câu đó không còn đúng với source BE ở commit nêu trên: `LocalPasswordReset` khóa user, consume mã, revoke session và commit cùng transaction. Giữ contract đó làm tiêu chí; xác nhận lại theo source khi commit thay đổi.
 
-Worker đọc queue bền vững `password_reset_email_jobs`, tạo token ngẫu nhiên 32 byte,
-lưu SHA-256 của token ở `local_password_reset_tokens` rồi gửi Mailgun. Link:
-`<AuthEmail:FrontendUrl>/reset-password?token=<64 ký tự hex>`.
+Từ 12/2026 quên mật khẩu dùng **mã OTP 6 chữ số**, không còn link. Worker đọc queue bền vững
+`password_reset_email_jobs` (job không chứa bí mật), sinh mã **ngay lúc gửi** rồi gửi Mailgun.
+Mã nằm ở Redis giống OTP đăng ký và đăng nhập lần đầu ([otp-redis](otp-redis.md)): key
+`password-reset:{user}:{issuance}` giữ HMAC-SHA256 của mã (khóa dẫn xuất từ `Jwt:SigningKey`),
+hạn tuyệt đối và số lần sai. PostgreSQL không lưu mã: mỗi dòng `local_password_reset_tokens`
+là một lần phát hành (`id` = issuance, `expires_at`, `used_at`); `token_hash` chỉ là chuỗi
+ngẫu nhiên 64 hex để giữ ràng buộc cũ, không bao giờ gửi đi. Không cần migration.
 
-Frontend đọc `token`, gọi BE reset-password với `token` và `newPassword`. Không gọi
-Firebase confirm, không gửi `oobCode`. Link Firebase cũ không dùng được với API local.
-Token sống 30 phút, dùng một lần; reset thành công vô hiệu mọi token reset còn lại
+Frontend/Mobile hiện ô nhập mã, gọi BE reset-password với `email`, `code`, `newPassword`.
+Mã sống 10 phút, dùng một lần; chỉ mã mới nhất của user có hiệu lực (gửi mã mới làm mã cũ
+hết tác dụng). Sai 5 lần thì mã bị khóa, phải xin mã mới; Redis đếm bằng Lua và không gia hạn.
+Lỗi 400: `INVALID_RESET_CODE` (sai hoặc sai định dạng), `RESET_CODE_EXPIRED` (hết hạn, đã thay,
+đã dùng, hoặc email không có tài khoản — cùng một câu trả lời), `RESET_CODE_LOCKED`.
+Redis không dùng được: 503 `OTP_STORE_UNAVAILABLE`; worker thì để job thử lại.
+Không gọi Firebase confirm, không gửi `oobCode`; link reset cũ (`?token=`) không còn dùng được.
+Reset thành công vô hiệu mọi mã reset còn lại
 của user và thu hồi mọi refresh-token family, khiến access JWT cũ bị từ chối khi
-kiểm tra phiên. Hash mới, consume token, revoke và audit cùng một transaction dưới
+kiểm tra phiên. Hash mới, consume mã, revoke và audit cùng một transaction dưới
 lifecycle/user advisory lock. Login xác minh hash ngoài transaction và kiểm lại
 email/hash snapshot dưới khóa nên không cấp phiên bằng mật khẩu cũ sau khi reset
 đã commit. Audit/DB failure rollback toàn bộ.
 
 Forgot trả 202 chung kể cả email không tồn tại, Google-only hoặc account/organization
 bị khóa. Chỉ account đã có password local và identity đang hoạt động mới đủ điều kiện.
-Google-only không nhận reset token và không được thêm password local qua luồng này.
-Worker kiểm lại lifecycle trước tạo link; reset kiểm lại dưới khóa trước consume token.
+Google-only không nhận mã reset và không được thêm password local qua luồng này.
+Worker kiểm lại lifecycle trước tạo mã; reset kiểm lại dưới khóa trước consume mã.
 
 Change-password nhận session family từ JWT, không từ JSON. Sau khi lấy khóa, BE
 kiểm lại family/account/organization trước mutation; request cũ đã đi qua middleware
 nhưng family vừa bị revoke trả401 và không thu hồi phiên login mới.
-Reset/change đánh dấu mọi token local và legacy của user đã dùng, bảo toàn lịch sử.
+Reset/change đánh dấu mọi lần phát hành mã của user đã dùng, bảo toàn lịch sử.
 
 Queue có cooldown một phút/email và tối đa 5 email/giờ cho mỗi địa chỉ (chống spam hộp thư; cùng mức với OTP đăng ký), lease hai phút, timeout việc 45 giây, tối đa năm
 lần thử và backoff. Email có thể lặp nếu Mailgun đã nhận nhưng worker chết trước ack.
-Token của các lần gửi chưa hết hạn cùng dùng được cho tới khi một lần reset thành công.
-Theo dõi job Dead và dọn dữ liệu token hết hạn/job cũ theo chính sách lưu giữ.
+Mỗi lần worker gửi là một mã mới; chỉ mã trong email gần nhất dùng được.
+Theo dõi job Dead và dọn dữ liệu lần phát hành hết hạn/job cũ theo chính sách lưu giữ.
 
 ## Migration và cấu hình
 
@@ -88,7 +97,7 @@ Apply migration trước khi deploy binary dùng gate. Không tự áp lên data
 - Firebase Admin credential: chỉ cần cho Google; secret JSON, section hoặc file local.
   Email/password/reset local không cần Firebase Web API key hoặc lời gọi Firebase.
 
-Không commit credential, password, raw reset token hoặc link reset. Không đưa chúng
+Không commit credential, password hoặc mã reset. Không đưa chúng
 vào log/analytics. Các lớp reset Firebase cũ còn trong repo cho tương thích/lịch sử,
 nhưng controller reset và worker hiện dùng ILocalPasswordReset.
 

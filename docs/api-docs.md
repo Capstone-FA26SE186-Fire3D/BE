@@ -296,21 +296,22 @@ Forgot body:
 Sai email: 400 INVALID_EMAIL. Email đúng định dạng có/không tồn tại đều trả 202:
 
 ```json
-{ "message": "Nếu tài khoản đủ điều kiện, hướng dẫn đặt lại mật khẩu sẽ được gửi đến email của bạn." }
+{ "message": "Nếu tài khoản đủ điều kiện, mã đặt lại mật khẩu sẽ được gửi đến email của bạn." }
 ```
 
-202 chỉ xác nhận nhận yêu cầu; worker xử lý queue/gửi Mailgun sau đó. Có cooldown theo email; cần cấu hình DB, worker và dịch vụ email để nhận link. Frontend lấy token từ `/reset-password?token=<token>` rồi POST reset-password:
+202 chỉ xác nhận nhận yêu cầu; worker xử lý queue/gửi Mailgun sau đó. Có cooldown 1 phút và tối đa 5 email/giờ theo email; cần cấu hình DB, Redis OTP, worker và dịch vụ email để nhận mã. Email chứa **mã 6 chữ số** (không còn link). FE hiện ô nhập mã cho đúng email vừa nhập rồi POST reset-password:
 
 ```json
 {
-  "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "email": "trainee@example.com",
+  "code": "012345",
   "newPassword": "New-Example-Password-2026!"
 }
 ```
 
-Phải dùng token thật từ email: 64 ký tự hex, hạn 30 phút, một lần; DB chỉ lưu hash token. Password 6–128, không chỉ khoảng trắng. Sai/hết hạn/đã dùng token: 400 INVALID_RESET_CODE; password sai: 400 INVALID_PASSWORD; thành công 204.
+Mã hạn 10 phút, dùng một lần; chỉ mã trong email gần nhất có hiệu lực. Mã nằm ở Redis dạng HMAC (xem [otp-redis](otp-redis.md)); DB không lưu mã. Password 6–128, không chỉ khoảng trắng. Lỗi 400: INVALID_EMAIL; INVALID_PASSWORD; INVALID_RESET_CODE (không phải 6 chữ số hoặc sai mã); RESET_CODE_EXPIRED (hết hạn, đã thay bằng mã mới, đã dùng, hoặc email không có tài khoản — cố ý trả giống nhau); RESET_CODE_LOCKED (sai 5 lần, phải xin mã mới). Redis lỗi: 503 OTP_STORE_UNAVAILABLE. Thành công 204.
 
-Reset chỉ áp dụng cho tài khoản đã có password local. Backend đổi hash local, tiêu thụ token, vô hiệu token reset còn lại và thu hồi phiên Fire3D trong transaction. Phải login lại; không trả JWT mới. Tài khoản Google-only không nhận reset token và không thể dùng reset để thêm password local; dùng `POST /api/me/password` (bên dưới). Không đổi password Google/Firebase; không nhận oobCode Firebase cũ. Không có endpoint đọc password/hash/reset token.
+Reset chỉ áp dụng cho tài khoản đã có password local. Backend đổi hash local, tiêu thụ mã, vô hiệu mã reset còn lại và thu hồi phiên Fire3D trong transaction. Phải login lại; không trả JWT mới. Tài khoản Google-only không nhận mã reset và không thể dùng reset để thêm password local; dùng `POST /api/me/password` (bên dưới). Không đổi password Google/Firebase; không nhận oobCode Firebase cũ. Không có endpoint đọc password/hash/mã reset.
 
 `POST /api/me/password` thêm password local đầu tiên cho tài khoản Google-only (`hasLocalLogin=false`, `googleLinked=true`). Body `{ "idToken": "<Firebase ID token>", "newPassword": "..." }`; cần Bearer còn sống và idToken của lần đăng nhập Google trong 5 phút gần nhất (claim `auth_time`) đúng UID đã link, nên FE gọi Google Sign-In lại ngay trước khi gửi. newPassword theo luật reset (6–128 ký tự, không chỉ khoảng trắng, không trim). Thành công trả 204, đặt hash, vô hiệu reset proof, thu hồi mọi phiên và audit trong một transaction; đăng nhập lại bằng email/password hoặc Google. Lỗi: 400 VALIDATION_ERROR (`errors.idToken`/`errors.newPassword`) hoặc GOOGLE_LINK_REQUIRED; 401 UNAUTHORIZED, INVALID_FIREBASE_TOKEN (token sai hoặc tài khoản Google khác) hoặc RECENT_LOGIN_REQUIRED; 409 PASSWORD_ALREADY_SET (dùng change-password), ACCOUNT_CHANGED hoặc PASSWORD_RESET_PENDING; 503 GOOGLE_PROVIDER_UNAVAILABLE.
 
@@ -690,7 +691,7 @@ Chi tiết và acceptance tại [implementation checklist](api-implementation-ch
 4. Refresh → lưu cặp mới. Test replay riêng vì token cũ có thể thu hồi family.
 5. Logout → 204; phiên vừa logout không gọi API bảo vệ được.
 6. Forgot email hợp lệ có/không tồn tại → cùng 202. Xác minh worker/Mailgun riêng.
-7. Reset token thật → 204; password cũ không login được, password mới được; token dùng lại → 400; phiên cũ bị thu hồi.
+7. Reset bằng mã thật trong email → 204; password cũ không login được, password mới được; mã dùng lại → 400 RESET_CODE_EXPIRED; sai 5 lần → 400 RESET_CODE_LOCKED; phiên cũ bị thu hồi.
 
 ### Google, admin và tenant
 

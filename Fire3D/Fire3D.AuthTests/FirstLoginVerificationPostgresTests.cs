@@ -156,9 +156,9 @@ public sealed partial class AuthIntegrationTests
         var (id, typo) = await CreateExpertAsync();
         await ChallengeAsync(typo, password);
         Assert.Equal(typo, (await SentCodeAsync())!.Email);
-        // Whoever holds the mistyped mailbox cannot reset the password: no reset link exists for an unverified account.
+        // Whoever holds the mistyped mailbox cannot reset the password: no reset code exists for an unverified account.
         using (var scope = factory!.Services.CreateScope())
-            Assert.Null(await scope.ServiceProvider.GetRequiredService<ILocalPasswordReset>().CreateLinkAsync(typo, default));
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<ILocalPasswordReset>().CreateCodeAsync(typo, default));
 
         client.DefaultRequestHeaders.Authorization = new("Bearer", (await LoginAsync()).AccessToken);
         var account = await client.GetAsync($"/api/accounts/{id}");

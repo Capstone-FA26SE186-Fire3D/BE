@@ -62,13 +62,33 @@ public class LocalAuthenticationTests
     public async Task Bad_password_does_not_reach_reset_store(int length)
     {
         var store=ResetProxy.For<ILocalPasswordReset>((_,_)=>throw new Exception("Unexpected mutation"));
-        var result=await new ResetPasswordCommandHandler(store).Handle(new(new string('a',64),new string('x',length)),default);
+        var result=await new ResetPasswordCommandHandler(store).Handle(new("a@example.test","123456",new string('x',length)),default);
         Assert.Equal("INVALID_PASSWORD",result.Error?.Code);
     }
-    [Fact]
-    public async Task Firebase_oob_code_is_not_accepted_as_local_reset_token()
+    [Theory]
+    [InlineData("a@example.test","firebase-code","INVALID_RESET_CODE")] // An old Firebase oobCode or link token is not a code.
+    [InlineData("a@example.test",null,"INVALID_RESET_CODE")]
+    [InlineData("a@example.test","12345","INVALID_RESET_CODE")]
+    [InlineData("a@example.test","1234567","INVALID_RESET_CODE")]
+    [InlineData("a@example.test","12345a","INVALID_RESET_CODE")]
+    [InlineData("not-an-email","123456","INVALID_EMAIL")]
+    public async Task Malformed_reset_request_does_not_reach_reset_store(string email,string? code,string error)
     {
         var store=ResetProxy.For<ILocalPasswordReset>((_,_)=>throw new Exception("Unexpected mutation"));
-        Assert.Equal(400,(await new ResetPasswordCommandHandler(store).Handle(new("firebase-code","StrongPassword12!"),default)).Error?.Status);
+        var result=await new ResetPasswordCommandHandler(store).Handle(new(email,code!,"StrongPassword12!"),default);
+        Assert.Equal((400,error),(result.Error?.Status,result.Error?.Code));
+    }
+    [Theory]
+    [InlineData(PasswordResetOutcome.Reset,null)]
+    [InlineData(PasswordResetOutcome.Invalid,"INVALID_RESET_CODE")]
+    [InlineData(PasswordResetOutcome.Expired,"RESET_CODE_EXPIRED")]
+    [InlineData(PasswordResetOutcome.Locked,"RESET_CODE_LOCKED")]
+    public async Task Reset_outcome_maps_to_error_code(PasswordResetOutcome outcome,string? error)
+    {
+        string? seen=null;
+        var store=ResetProxy.For<ILocalPasswordReset>((method,args)=>{seen=(string)args[0]!;return method=="ResetAsync"?Task.FromResult(outcome):throw new InvalidOperationException(method);});
+        var result=await new ResetPasswordCommandHandler(store).Handle(new(" A@Example.test ","012345","StrongPassword12!"),default);
+        Assert.Equal(error,result.Error?.Code);
+        Assert.Equal("a@example.test",seen);
     }
 }

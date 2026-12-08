@@ -102,7 +102,7 @@ public class AnonymousAuthHttpTests
         using var client=host.GetTestClient();
         if(badBearer)client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer","invalid-expired-token");
         object body=route=="login-firebase" ? "firebase-id-token" : new {
-            email="user@example.test",username="test-user",password="StrongPassword12!",confirmPassword="StrongPassword12!",fullName="Test",token=new string('a',64),otp="123456",newPassword="Replacement12!"
+            email="user@example.test",username="test-user",password="StrongPassword12!",confirmPassword="StrongPassword12!",fullName="Test",token=new string('a',64),code="123456",otp="123456",newPassword="Replacement12!"
         };
         var response=await client.PostAsJsonAsync("/api/auth/"+route,body);
         Assert.Equal(status,(int)response.StatusCode);Assert.Equal(1,calls);
