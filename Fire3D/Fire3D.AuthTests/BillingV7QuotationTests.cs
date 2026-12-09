@@ -77,18 +77,18 @@ public sealed class BillingV7QuotationTests
 
     // BE#241: a quotation the customer could pay only after its service started, or below the smallest PayOS transfer, is refused.
     [BillingPostgresFact]
-    public async Task Issue_needs_a_15_minute_gap_before_the_start_and_at_least_2000_VND()
+    public async Task Issue_needs_a_5_minute_gap_before_the_start_and_at_least_2000_VND()
     {
         await using var database=await BillingDatabase.Create();await using var db=database.Context();var service=new BillingService(db);
         var package=await service.SavePackage(BillingDatabase.Admin,BillingDatabase.Admin,null,new("V7","V7",2000,6,true,null,25,0),null,default);
         var quote=await service.CreateQuotation(BillingDatabase.Owner,BillingDatabase.Owner,new([new(BillingDatabase.Building,package.Id,"New")]),"gap",default);
         var start=new DateTimeOffset(DateTime.UtcNow.Date.AddDays(3),TimeSpan.Zero);
         var tight=await Assert.ThrowsAsync<BillingException>(()=>service.IssueQuotation(BillingDatabase.Admin,BillingDatabase.Admin,quote.Id,
-            new(0,"Terms",start.AddMinutes(-10),[new(quote.Items[0].Id,start)]),BillingETag.Format(quote.Id,quote.Revision),default));
+            new(0,"Terms",start.AddMinutes(-4),[new(quote.Items[0].Id,start)]),BillingETag.Format(quote.Id,quote.Revision),default));
         Assert.Equal((400,"validUntil"),(tight.Status,tight.Errors!.Keys.Single()));
         db.ChangeTracker.Clear();
         var issued=await service.IssueQuotation(BillingDatabase.Admin,BillingDatabase.Admin,quote.Id,
-            new(0,"Terms",start.AddMinutes(-15),[new(quote.Items[0].Id,start)]),BillingETag.Format(quote.Id,quote.Revision),default);
+            new(0,"Terms",start.AddMinutes(-5),[new(quote.Items[0].Id,start)]),BillingETag.Format(quote.Id,quote.Revision),default);
         Assert.Equal("Issued",issued.Status);
 
         var cheap=await service.SavePackage(BillingDatabase.Admin,BillingDatabase.Admin,null,new("CHEAP","Cheap",200,6,true,null,25,0),null,default);
