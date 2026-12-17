@@ -1,0 +1,243 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BE #257 · Dữ liệu công trình và suất học viên</title><style>*{box-sizing:border-box}body{margin:0;background:#faf7f2;color:#171612;font:16px/1.65 'Segoe UI',sans-serif;overflow-wrap:anywhere}main{max-width:1100px;margin:auto;padding:30px clamp(17px,5vw,64px) 80px}header,nav{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}header{border-top:5px solid;margin-bottom:42px;padding:12px 0;border-bottom:1px solid}header,.tag{font:600 14px/1.5 Consolas,monospace;letter-spacing:.04em;text-transform:uppercase}h1,h2,h3{font-family:Georgia,'Times New Roman',serif;text-wrap:balance;line-height:1.12;margin:.45em 0}h1{font-size:clamp(34px,5.6vw,68px);max-width:19em;letter-spacing:-.025em}h2{font-size:clamp(25px,3vw,36px)}h3{font-size:24px}a,.tag{color:#a11c27}a{text-underline-offset:3px}section{padding:25px 0;border-top:1px solid #cfc5b7}.lead{font-size:20px;max-width:42em}aside{background:#f0ebe1;padding:12px 22px;border-left:3px solid #b8232c;margin:24px 0}figure{margin:0 0 22px;overflow:auto}figure svg{width:100%;height:auto;min-width:590px;display:block}small,figcaption{color:#615b53;font-size:14px}ul{padding-left:21px}li{margin:8px 0}code{font:14px/1.5 Consolas,monospace;background:#f0ebe1}.grid{display:grid;grid-template-columns:1fr 1fr;gap:34px}.grid article{min-width:0}button{background:#201f1c;color:#faf7f2;padding:11px 18px;border:0;font:600 15px 'Segoe UI',sans-serif;cursor:pointer}button:hover{background:#a11c27}:focus-visible{outline:3px solid #006673;outline-offset:4px}dialog{max-width:min(90vw,780px);background:#faf7f2;border:1px solid;padding:22px;max-height:85vh;color:inherit}dialog::backdrop{background:#161815ad}dialog nav{position:sticky;top:-22px;background:#faf7f2;padding:10px 0;border-bottom:1px solid #cfc5b7}dialog h2{font-size:24px}progress{width:100%;accent-color:#12675a}@media(max-width:760px){.grid{grid-template-columns:1fr;gap:10px}header{margin-bottom:25px}main{padding-top:14px}.lead{font-size:18px}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}</style><main><header><b>FET3D &nbsp; / &nbsp; REVIEW 03</b><nav><a href="#steps">Giai đoạn</a><a href="#tests">Nghiệm thu</a><a href="https://github.com/Capstone-FA26SE186-Fire3D/BE/issues/257">BE #257 ↗</a></nav></header><div class="tag">17.12.2026 &nbsp; / &nbsp; Chờ chốt nhánh BE</div><h1>Dữ liệu công trình và suất học viên</h1><div class="lead"><p>Cùng một công trình phải có kết luận phân nhóm nhất quán trên màn khai báo và trong hồ sơ. Tổ chức phải giải thích được vì sao số suất thay đổi.</p>
+</div><aside><p><strong>Điều kiện thực hiện.</strong> Chỉ cho triển khai khi maintainer BE xác nhận một develop có đầy đủ nghiệp vụ. Bản kế hoạch này cho phép kiểm kê chỉ đọc trước quyết định đó.</p>
+</aside><figure tabindex="0" aria-label="Sơ đồ thứ tự công việc"><svg class="ak-diagram-svg" viewBox="0 0 736 294" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dữ liệu công trình và suất học viên" data-diagram-type="workflow" data-preset="editorial" data-theme="light" data-animation="none" data-motion="play"><title>Dữ liệu công trình và suất học viên</title><defs><style>svg{--ak-bg:#faf8f5;--ak-surface:#f3efe6;--ak-surface-border:#e2dacb;--ak-text-primary:#1c1917;--ak-text-secondary:#57534e;--ak-text-muted:#a8a29e;--ak-accent:#991b1b;--ak-accent-light:#fecaca;--ak-node-bg:#ffffff;--ak-node-border:#d6cfc4;--ak-edge-stroke:#78716c;--ak-edge-active:#991b1b;--ak-badge-bg:#f3efe6;--ak-font-sans:system-ui, serif;--ak-font-mono:ui-monospace, monospace;font-family:var(--ak-font-sans);}
+.ak-diagram-root,svg.ak-diagram-svg{--ak-role-client-stroke:#0e7490;--ak-role-client-fill:rgba(14,116,144,0.1);--ak-role-service-stroke:#4f46e5;--ak-role-service-fill:rgba(79,70,229,0.1);--ak-role-data-stroke:#b45309;--ak-role-data-fill:rgba(180,83,9,0.1);--ak-role-queue-stroke:#7c3aed;--ak-role-queue-fill:rgba(124,58,237,0.1);--ak-role-cache-stroke:#c2410c;--ak-role-cache-fill:rgba(194,65,12,0.1);--ak-role-gateway-stroke:#0369a1;--ak-role-gateway-fill:rgba(3,105,161,0.1);--ak-role-security-stroke:#be123c;--ak-role-security-fill:rgba(190,18,60,0.1);--ak-role-external-stroke:#475569;--ak-role-external-fill:rgba(71,85,105,0.1);--ak-role-worker-stroke:#0f766e;--ak-role-worker-fill:rgba(15,118,110,0.1);--ak-role-start-stroke:#047857;--ak-role-start-fill:rgba(4,120,87,0.1);--ak-role-success-stroke:#059669;--ak-role-success-fill:rgba(5,150,105,0.1);--ak-role-failure-stroke:#b91c1c;--ak-role-failure-fill:rgba(185,28,28,0.1);--ak-role-waiting-stroke:#a16207;--ak-role-waiting-fill:rgba(161,98,7,0.1);--ak-role-decision-stroke:#a21caf;--ak-role-decision-fill:rgba(162,28,175,0.1);--ak-role-process-stroke:#1d4ed8;--ak-role-process-fill:rgba(29,78,216,0.1);--ak-role-governance-stroke:#6d28d9;--ak-role-governance-fill:rgba(109,40,217,0.1);--ak-role-transform-stroke:#4338ca;--ak-role-transform-fill:rgba(67,56,202,0.1);--ak-role-filter-stroke:#4d7c0f;--ak-role-filter-fill:rgba(77,124,15,0.1);}
+.ak-diagram-root[data-theme="dark"],svg.ak-diagram-svg[data-theme="dark"]{--ak-role-client-stroke:#22d3ee;--ak-role-client-fill:rgba(34,211,238,0.16);--ak-role-service-stroke:#818cf8;--ak-role-service-fill:rgba(129,140,248,0.16);--ak-role-data-stroke:#fbbf24;--ak-role-data-fill:rgba(251,191,36,0.16);--ak-role-queue-stroke:#a78bfa;--ak-role-queue-fill:rgba(167,139,250,0.16);--ak-role-cache-stroke:#fb923c;--ak-role-cache-fill:rgba(251,146,60,0.16);--ak-role-gateway-stroke:#38bdf8;--ak-role-gateway-fill:rgba(56,189,248,0.16);--ak-role-security-stroke:#fb7185;--ak-role-security-fill:rgba(251,113,133,0.16);--ak-role-external-stroke:#94a3b8;--ak-role-external-fill:rgba(148,163,184,0.16);--ak-role-worker-stroke:#2dd4bf;--ak-role-worker-fill:rgba(45,212,191,0.16);--ak-role-start-stroke:#34d399;--ak-role-start-fill:rgba(52,211,153,0.16);--ak-role-success-stroke:#34d399;--ak-role-success-fill:rgba(52,211,153,0.16);--ak-role-failure-stroke:#f87171;--ak-role-failure-fill:rgba(248,113,113,0.16);--ak-role-waiting-stroke:#facc15;--ak-role-waiting-fill:rgba(250,204,21,0.16);--ak-role-decision-stroke:#e879f9;--ak-role-decision-fill:rgba(232,121,249,0.16);--ak-role-process-stroke:#60a5fa;--ak-role-process-fill:rgba(96,165,250,0.16);--ak-role-governance-stroke:#c4b5fd;--ak-role-governance-fill:rgba(196,181,253,0.16);--ak-role-transform-stroke:#a5b4fc;--ak-role-transform-fill:rgba(165,180,252,0.16);--ak-role-filter-stroke:#a3e635;--ak-role-filter-fill:rgba(163,230,53,0.16);}
+.ak-node[data-family="client"]{--ak-node-stroke:var(--ak-role-client-stroke);--ak-node-fill:var(--ak-role-client-fill);}.ak-legend-item[data-family="client"] .ak-legend-swatch{fill:var(--ak-role-client-fill);stroke:var(--ak-role-client-stroke);}
+.ak-node[data-family="service"]{--ak-node-stroke:var(--ak-role-service-stroke);--ak-node-fill:var(--ak-role-service-fill);}.ak-legend-item[data-family="service"] .ak-legend-swatch{fill:var(--ak-role-service-fill);stroke:var(--ak-role-service-stroke);}
+.ak-node[data-family="data"]{--ak-node-stroke:var(--ak-role-data-stroke);--ak-node-fill:var(--ak-role-data-fill);}.ak-legend-item[data-family="data"] .ak-legend-swatch{fill:var(--ak-role-data-fill);stroke:var(--ak-role-data-stroke);}
+.ak-node[data-family="queue"]{--ak-node-stroke:var(--ak-role-queue-stroke);--ak-node-fill:var(--ak-role-queue-fill);}.ak-legend-item[data-family="queue"] .ak-legend-swatch{fill:var(--ak-role-queue-fill);stroke:var(--ak-role-queue-stroke);}
+.ak-node[data-family="cache"]{--ak-node-stroke:var(--ak-role-cache-stroke);--ak-node-fill:var(--ak-role-cache-fill);}.ak-legend-item[data-family="cache"] .ak-legend-swatch{fill:var(--ak-role-cache-fill);stroke:var(--ak-role-cache-stroke);}
+.ak-node[data-family="gateway"]{--ak-node-stroke:var(--ak-role-gateway-stroke);--ak-node-fill:var(--ak-role-gateway-fill);}.ak-legend-item[data-family="gateway"] .ak-legend-swatch{fill:var(--ak-role-gateway-fill);stroke:var(--ak-role-gateway-stroke);}
+.ak-node[data-family="security"]{--ak-node-stroke:var(--ak-role-security-stroke);--ak-node-fill:var(--ak-role-security-fill);}.ak-legend-item[data-family="security"] .ak-legend-swatch{fill:var(--ak-role-security-fill);stroke:var(--ak-role-security-stroke);}
+.ak-node[data-family="external"]{--ak-node-stroke:var(--ak-role-external-stroke);--ak-node-fill:var(--ak-role-external-fill);}.ak-legend-item[data-family="external"] .ak-legend-swatch{fill:var(--ak-role-external-fill);stroke:var(--ak-role-external-stroke);}
+.ak-node[data-family="worker"]{--ak-node-stroke:var(--ak-role-worker-stroke);--ak-node-fill:var(--ak-role-worker-fill);}.ak-legend-item[data-family="worker"] .ak-legend-swatch{fill:var(--ak-role-worker-fill);stroke:var(--ak-role-worker-stroke);}
+.ak-node[data-family="start"]{--ak-node-stroke:var(--ak-role-start-stroke);--ak-node-fill:var(--ak-role-start-fill);}.ak-legend-item[data-family="start"] .ak-legend-swatch{fill:var(--ak-role-start-fill);stroke:var(--ak-role-start-stroke);}
+.ak-node[data-family="success"]{--ak-node-stroke:var(--ak-role-success-stroke);--ak-node-fill:var(--ak-role-success-fill);}.ak-legend-item[data-family="success"] .ak-legend-swatch{fill:var(--ak-role-success-fill);stroke:var(--ak-role-success-stroke);}
+.ak-node[data-family="failure"]{--ak-node-stroke:var(--ak-role-failure-stroke);--ak-node-fill:var(--ak-role-failure-fill);}.ak-legend-item[data-family="failure"] .ak-legend-swatch{fill:var(--ak-role-failure-fill);stroke:var(--ak-role-failure-stroke);}
+.ak-node[data-family="waiting"]{--ak-node-stroke:var(--ak-role-waiting-stroke);--ak-node-fill:var(--ak-role-waiting-fill);}.ak-legend-item[data-family="waiting"] .ak-legend-swatch{fill:var(--ak-role-waiting-fill);stroke:var(--ak-role-waiting-stroke);}
+.ak-node[data-family="decision"]{--ak-node-stroke:var(--ak-role-decision-stroke);--ak-node-fill:var(--ak-role-decision-fill);}.ak-legend-item[data-family="decision"] .ak-legend-swatch{fill:var(--ak-role-decision-fill);stroke:var(--ak-role-decision-stroke);}
+.ak-node[data-family="process"]{--ak-node-stroke:var(--ak-role-process-stroke);--ak-node-fill:var(--ak-role-process-fill);}.ak-legend-item[data-family="process"] .ak-legend-swatch{fill:var(--ak-role-process-fill);stroke:var(--ak-role-process-stroke);}
+.ak-node[data-family="governance"]{--ak-node-stroke:var(--ak-role-governance-stroke);--ak-node-fill:var(--ak-role-governance-fill);}.ak-legend-item[data-family="governance"] .ak-legend-swatch{fill:var(--ak-role-governance-fill);stroke:var(--ak-role-governance-stroke);}
+.ak-node[data-family="transform"]{--ak-node-stroke:var(--ak-role-transform-stroke);--ak-node-fill:var(--ak-role-transform-fill);}.ak-legend-item[data-family="transform"] .ak-legend-swatch{fill:var(--ak-role-transform-fill);stroke:var(--ak-role-transform-stroke);}
+.ak-node[data-family="filter"]{--ak-node-stroke:var(--ak-role-filter-stroke);--ak-node-fill:var(--ak-role-filter-fill);}.ak-legend-item[data-family="filter"] .ak-legend-swatch{fill:var(--ak-role-filter-fill);stroke:var(--ak-role-filter-stroke);}
+/* ak-diagram core SVG styles: shared by the reader fragment and standalone SVG.
+   Colour comes from --ak-* palette variables and --ak-role-* family tokens. */
+
+.ak-diagram-svg { font-family: var(--ak-font-sans); display: block; }
+.ak-diagram-svg text { user-select: none; }
+
+.ak-canvas { fill: var(--ak-bg); }
+.ak-grid-dot { fill: var(--ak-text-muted); opacity: 0.28; }
+
+.ak-title { font-size: 16px; font-weight: 700; fill: var(--ak-text-primary); letter-spacing: -0.01em; }
+.ak-subtitle { font-size: 11px; font-weight: 500; fill: var(--ak-text-secondary); }
+
+/* Frames: boundaries, lanes, stages */
+.ak-frame { fill: var(--ak-surface); stroke: var(--ak-surface-border); stroke-width: 1; }
+.ak-frame-boundary { fill: transparent; stroke-dasharray: 6 4; stroke-width: 1.5; }
+.ak-frame-stage { stroke-dasharray: 4 3; }
+.ak-frame-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; fill: var(--ak-text-secondary); }
+.ak-frame-role { font-size: 10px; fill: var(--ak-text-muted); }
+
+/* Nodes */
+.ak-node { cursor: pointer; }
+.ak-node-mask { fill: var(--ak-node-bg); }
+.ak-node-card { fill: var(--ak-node-fill, var(--ak-node-bg)); stroke: var(--ak-node-stroke, var(--ak-node-border)); stroke-width: 1.5; transition: stroke-width 160ms ease; }
+.ak-node[data-shape="notch"] .ak-node-card { stroke-width: 2; }
+.ak-node-accent { fill: var(--ak-node-stroke, var(--ak-accent)); }
+.ak-sigil path { fill: none; stroke: var(--ak-node-stroke, var(--ak-accent)); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ak-node-label { font-size: 13px; font-weight: 600; fill: var(--ak-text-primary); }
+.ak-node-sub { font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; fill: var(--ak-text-muted); }
+.ak-node:hover .ak-node-card, .ak-node:focus-visible .ak-node-card { stroke-width: 2.5; }
+.ak-node:focus-visible { outline: none; }
+
+/* Edges */
+.ak-edge-path { fill: none; stroke: var(--ak-edge-stroke); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: stroke 160ms ease, stroke-width 160ms ease; }
+.ak-edge-dashed { stroke-dasharray: 5 4; }
+.ak-edge[data-tone="failure"] .ak-edge-path { stroke: var(--ak-role-failure-stroke); }
+.ak-edge[data-tone="decision"] .ak-edge-path { stroke: var(--ak-role-decision-stroke); }
+.ak-edge-flow { fill: none; stroke: var(--ak-edge-active); stroke-width: 2.25; stroke-linecap: round; opacity: 0; pointer-events: none; }
+.ak-edge-label-mask { fill: var(--ak-bg); stroke: var(--ak-surface-border); stroke-width: 1; }
+.ak-edge-label text { font-size: 10.5px; font-weight: 500; fill: var(--ak-text-secondary); }
+.ak-arrowhead { fill: var(--ak-edge-stroke); }
+.ak-arrowhead-open { fill: none; stroke: var(--ak-edge-stroke); stroke-width: 1.25; }
+
+/* Sequence extras */
+.ak-lifeline { stroke: var(--ak-edge-stroke); stroke-width: 1.25; stroke-dasharray: 4 4; opacity: 0.55; }
+.ak-activation { fill: var(--ak-accent-light); stroke: var(--ak-accent); stroke-width: 1; }
+
+/* Legend */
+.ak-legend-swatch { stroke-width: 1.5; }
+.ak-legend-item text { font-size: 10.5px; font-weight: 500; fill: var(--ak-text-secondary); }
+
+/* Motion: staggered entrance, edge draw, optional finite trace pass.
+   Total budget stays under 8 s because --step is capped at 40 by the compiler. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="play"] [data-animate="node"] {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ak-node-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--step, 0) * 110ms);
+  }
+  [data-motion="play"] [data-animate="edge"] .ak-edge-path {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    animation: ak-edge-draw 0.7s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    animation-delay: calc(var(--step, 0) * 110ms + 140ms);
+  }
+  [data-motion="play"] [data-animate="edge"] .ak-edge-dashed {
+    animation-name: ak-edge-draw-dashed;
+  }
+  [data-motion="play"] [data-animate="edge"] .ak-edge-label {
+    opacity: 0;
+    animation: ak-fade-in 0.4s ease forwards;
+    animation-delay: calc(var(--step, 0) * 110ms + 520ms);
+  }
+  [data-motion="play"] [data-animate="frame"] {
+    opacity: 0;
+    animation: ak-fade-in 0.5s ease forwards;
+  }
+  [data-motion="play"][data-animation="trace"] [data-animate="edge"] .ak-edge-flow,
+  [data-motion="play"] [data-animation="trace"] [data-animate="edge"] .ak-edge-flow {
+    stroke-dasharray: 5 9;
+    animation: ak-edge-flow 1.3s linear 3;
+    animation-delay: calc(var(--step, 0) * 110ms + 900ms);
+  }
+  [data-motion="play"][data-animation="trace"] [data-animate="node"] .ak-node-card,
+  [data-motion="play"] [data-animation="trace"] [data-animate="node"] .ak-node-card {
+    animation: ak-node-pulse 1.6s ease-in-out 1;
+    animation-delay: calc(var(--step, 0) * 110ms + 900ms);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ak-diagram-svg *, .ak-diagram-svg { animation: none !important; transition: none !important; }
+}
+
+@keyframes ak-node-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ak-edge-draw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes ak-edge-draw-dashed {
+  to { stroke-dashoffset: 0; stroke-dasharray: 5 4; }
+}
+@keyframes ak-fade-in {
+  to { opacity: 1; }
+}
+@keyframes ak-edge-flow {
+  0% { stroke-dashoffset: 28; opacity: 0; }
+  15% { opacity: 0.9; }
+  85% { opacity: 0.9; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes ak-node-pulse {
+  0%, 100% { stroke-width: 1.5; }
+  50% { stroke-width: 3; }
+}
+</style><marker id="ak-arrowhead-fddbd842" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path class="ak-arrowhead" d="M0 0L9 3.5L0 7z"/></marker><marker id="ak-arrowhead-open-fddbd842" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path class="ak-arrowhead-open" d="M0 0L8 3.5L0 7"/></marker><pattern id="ak-grid-fddbd842" width="24" height="24" patternUnits="userSpaceOnUse"><circle class="ak-grid-dot" cx="1" cy="1" r="1"/></pattern></defs><rect class="ak-canvas" x="0" y="0" width="736" height="294"/><rect class="ak-canvas-grid" x="0" y="0" width="736" height="294" fill="url(#ak-grid-fddbd842)"/><g class="ak-header"><text class="ak-title" x="40" y="34">Dữ liệu công trình và suất học viên</text></g><g class="ak-lane" data-lane-id="qa" data-animate="frame"><rect class="ak-frame ak-frame-lane" x="18" y="92" width="678" height="110" rx="12"/><text class="ak-frame-label" x="32" y="113">BE</text><text class="ak-frame-role" x="62.4" y="113">system</text></g><g class="ak-edge" data-from="s0" data-to="s1" data-edge-id="e0" data-kind="forward" data-animate="edge" data-route="190,153 282,153" style="--step:1"><path class="ak-edge-path" d="M190 153 L282 153" pathLength="100" marker-end="url(#ak-arrowhead-fddbd842)"/><g class="ak-edge-label"><rect class="ak-edge-label-mask" x="223.1" y="132" width="25.8" height="18" rx="9"/><text x="236" y="144.5" text-anchor="middle">01</text></g></g><g class="ak-edge" data-from="s1" data-to="s2" data-edge-id="e1" data-kind="forward" data-animate="edge" data-route="432,153 524,153" style="--step:2"><path class="ak-edge-path" d="M432 153 L524 153" pathLength="100" marker-end="url(#ak-arrowhead-fddbd842)"/><g class="ak-edge-label"><rect class="ak-edge-label-mask" x="465.1" y="132" width="25.8" height="18" rx="9"/><text x="478" y="144.5" text-anchor="middle">02</text></g></g><g class="ak-node" data-node-id="s0" data-label="So hai nhánh" data-role="start" data-desc="" data-family="start" data-shape="pill" tabindex="0" data-animate="node" style="--step:0"><rect class="ak-node-mask" x="40" y="132" width="150" height="42" rx="21"/><rect class="ak-node-card" x="40" y="132" width="150" height="42" rx="21"/><g class="ak-sigil" transform="translate(54 145)"><path d="M5 3l8 5-8 5z"/></g><text class="ak-node-label" x="80" y="157.5">So hai nhánh</text></g><g class="ak-node" data-node-id="s1" data-label="Chốt develop" data-role="action" data-desc="" data-family="process" data-shape="card" tabindex="0" data-animate="node" style="--step:1"><rect class="ak-node-mask" x="282" y="126" width="150" height="54" rx="10"/><rect class="ak-node-card" x="282" y="126" width="150" height="54" rx="10"/><rect class="ak-node-accent" x="283" y="136" width="3" height="34" rx="1.5"/><g class="ak-sigil" transform="translate(296 145)"><path d="M3 4h10M3 8h10M3 12h6"/></g><text class="ak-node-label" x="322" y="151">Chốt develop</text><text class="ak-node-sub" x="322" y="166">Process</text></g><g class="ak-node" data-node-id="s2" data-label="Kiểm thử DB" data-role="terminal-success" data-desc="" data-family="success" data-shape="pill" tabindex="0" data-animate="node" style="--step:2"><rect class="ak-node-mask" x="524" y="132" width="150" height="42" rx="21"/><rect class="ak-node-card" x="524" y="132" width="150" height="42" rx="21"/><g class="ak-sigil" transform="translate(538 145)"><path d="M3 8l3 3 7-7"/></g><text class="ak-node-label" x="564" y="157.5">Kiểm thử DB</text></g><g class="ak-legend"><g class="ak-legend-item" data-family="start"><rect class="ak-legend-swatch" x="40" y="248" width="12" height="12" rx="3"/><text x="58" y="258">Start</text></g><g class="ak-legend-item" data-family="success"><rect class="ak-legend-swatch" x="102.1" y="248" width="12" height="12" rx="3"/><text x="120.1" y="258">Success</text></g><g class="ak-legend-item" data-family="process"><rect class="ak-legend-swatch" x="183" y="248" width="12" height="12" rx="3"/><text x="201" y="258">Process</text></g></g></svg><figcaption>So hai nhánh · Chốt develop · Kiểm thử DB</figcaption></figure><section id="steps"><div class="tag">01 / P1 · Chưa thực hiện · Đối chiếu đầu vào</div><h2>Chốt nhánh và đường cơ sở</h2><p>Đối chiếu lịch sử, hợp đồng dữ liệu và cách tính suất trước khi chọn phạm vi tích hợp.</p>
+<p>Chỉ cho triển khai khi maintainer BE xác nhận một develop có đầy đủ nghiệp vụ. Bản kế hoạch này cho phép kiểm kê chỉ đọc trước quyết định đó.</p>
+<div class="grid"><article><h3>Công việc</h3><ul>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Chạy <code>git rev-list --left-right --count origin/develop...origin/main</code> và <code>git diff --name-status origin/develop origin/main -- Fire3D</code>. Ghi hai SHA, danh sách migration phụ thuộc, bộ test và API cần cho hồ sơ, upload và phiên học. Mốc khảo sát là 0/461, không dùng số này làm điều kiện cố định.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Đề nghị maintainer chọn PR đồng bộ có kiểm soát về develop nếu toàn bộ thay đổi được phép, hoặc tích hợp riêng chuỗi phụ thuộc được duyệt. Phương án sau tránh mang theo tính năng khác nhưng có thể thiếu migration. Dừng nếu chưa khớp lịch sử DB và hợp đồng khách hàng. Không tự merge hoặc cherry-pick.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Sau khi có quyết định, kiểm tra lại các tệp trên develop mới, mã loại cũ, form cũ, hồ sơ đã khóa và ranh giới tenant. Lập ma trận đầu vào / API / kết quả, chia sẻ hợp đồng với FE, AI và Mobile trước mọi thay đổi.</li>
+</ul>
+<!-- Red team -->
+<p>Kiểm tra <code>git ls-tree origin/develop -- Fire3D</code> và <code>git cat-file -e origin/develop:Fire3D/Fire3D.Application/Buildings/BuildingFacility.cs</code> trước khi so sánh. Nếu tệp vắng, ghi rõ thiếu trong bảng chênh lệch. Không thể dùng cây thư mục hiện diện để kết luận đã sẵn sàng.</p>
+</article><article><h3>Điểm đối chiếu</h3><ul>
+<li><code>Fire3D/Fire3D.Application/Buildings/BuildingFacility.cs</code></li>
+<li><code>Fire3D/Fire3D.Application/Buildings/BuildingValidation.cs</code></li>
+<li><code>Fire3D/Fire3D.Infrastructure/Persistence/Sql/BuildingPc06Profile.sql</code></li>
+<li><code>Fire3D/Fire3D.Infrastructure/Persistence/Sql/RuntimeRubricMetrics.sql</code></li>
+</ul>
+<h3>Điều kiện hoàn tất</h3><p>Có xác nhận bằng văn bản của maintainer và SHA develop chứa các thành phần cần thiết. Nếu thiếu, giữ nhãn need decisions và chỉ bàn giao bảng chênh lệch.</p>
+</article></div><button type="button" data-open="d1">Chi tiết giai đoạn 1</button><dialog aria-label="Chi tiết giai đoạn 1" id="d1"><nav><b>01 · BE #257</b><form method="dialog"><button>Đóng</button></form></nav><small>phase: 1 · title: &quot;Chốt nhánh và đường cơ sở&quot; · status: pending · priority: P1 · dependencies: []</small><h2>Chốt nhánh và đường cơ sở</h2>
+<h2>Mục tiêu</h2>
+<p>Đối chiếu lịch sử, hợp đồng dữ liệu và cách tính suất trước khi chọn phạm vi tích hợp.</p>
+<p>Chỉ cho triển khai khi maintainer BE xác nhận một develop có đầy đủ nghiệp vụ. Bản kế hoạch này cho phép kiểm kê chỉ đọc trước quyết định đó.</p>
+<h2>Tệp cần đối chiếu trên main 35a6096</h2>
+<ul>
+<li><code>Fire3D/Fire3D.Application/Buildings/BuildingFacility.cs</code></li>
+<li><code>Fire3D/Fire3D.Application/Buildings/BuildingValidation.cs</code></li>
+<li><code>Fire3D/Fire3D.Infrastructure/Persistence/Sql/BuildingPc06Profile.sql</code></li>
+<li><code>Fire3D/Fire3D.Infrastructure/Persistence/Sql/RuntimeRubricMetrics.sql</code></li>
+</ul>
+<h2>Công việc</h2>
+<ul>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Chạy <code>git rev-list --left-right --count origin/develop...origin/main</code> và <code>git diff --name-status origin/develop origin/main -- Fire3D</code>. Ghi hai SHA, danh sách migration phụ thuộc, bộ test và API cần cho hồ sơ, upload và phiên học. Mốc khảo sát là 0/461, không dùng số này làm điều kiện cố định.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Đề nghị maintainer chọn PR đồng bộ có kiểm soát về develop nếu toàn bộ thay đổi được phép, hoặc tích hợp riêng chuỗi phụ thuộc được duyệt. Phương án sau tránh mang theo tính năng khác nhưng có thể thiếu migration. Dừng nếu chưa khớp lịch sử DB và hợp đồng khách hàng. Không tự merge hoặc cherry-pick.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Sau khi có quyết định, kiểm tra lại các tệp trên develop mới, mã loại cũ, form cũ, hồ sơ đã khóa và ranh giới tenant. Lập ma trận đầu vào / API / kết quả, chia sẻ hợp đồng với FE, AI và Mobile trước mọi thay đổi.</li>
+</ul>
+<!-- Red team -->
+<p>Kiểm tra <code>git ls-tree origin/develop -- Fire3D</code> và <code>git cat-file -e origin/develop:Fire3D/Fire3D.Application/Buildings/BuildingFacility.cs</code> trước khi so sánh. Nếu tệp vắng, ghi rõ thiếu trong bảng chênh lệch. Không thể dùng cây thư mục hiện diện để kết luận đã sẵn sàng.</p>
+<h2>Kiểm tra và điều kiện hoàn tất</h2>
+<p>Có xác nhận bằng văn bản của maintainer và SHA develop chứa các thành phần cần thiết. Nếu thiếu, giữ nhãn need decisions và chỉ bàn giao bảng chênh lệch.</p>
+<h2>Giới hạn và xử lý khi có sai lệch</h2>
+<p>Không áp migration, triển khai production hay xử lý thay BE #253. Mọi thay đổi dữ liệu về sau cần bản sao lưu đã kiểm tra khả năng khôi phục và chiến lược tương thích hồ sơ cũ.</p>
+<p>Chỉ sử dụng môi trường và dữ liệu thử được phép. Lưu kết quả đã ẩn danh theo mã ca, phiên bản, dự kiến, thực tế, người thử và ngày. Đánh dấu rõ ca chưa chạy.</p>
+</dialog></section><section id="step2"><div class="tag">02 / P1 · Chưa thực hiện · Phụ thuộc giai đoạn 1</div><h2>Kiểm thử hồ sơ và quyền dịch vụ</h2><p>Thống nhất phân nhóm, xác nhận IFC và kiểm chứng suất theo quyền trên môi trường thử.</p>
+<p>Chỉ bắt đầu khi có kết quả đối chứng của giai đoạn 1. Chỉ cho triển khai khi maintainer BE xác nhận một develop có đầy đủ nghiệp vụ. Bản kế hoạch này cho phép kiểm kê chỉ đọc trước quyết định đó.</p>
+<div class="grid"><article><h3>Công việc</h3><ul>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Lập test đỏ trước cho diện tích null, 0, sát và đúng từng ngưỡng. Xét nhóm cao nhất có thể kết luận. Khi dữ liệu thiếu còn ảnh hưởng nhóm, giữ nháp, trả trạng thái thiếu và danh sách trường còn thiếu, không dùng kết luận dưới ngưỡng. Dùng chung hàm cho Building và hồ sơ.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Bổ sung danh mục chỉ đọc theo quyền cho tổ chức và cấu hình loại cho Admin. Chỉ cho tái dùng quy tắc được hỗ trợ. Thử Nhà ở tập thể trong dữ liệu thử, giữ mã Apartment/School. Kiểm tra mã tỉnh và cấp dưới, lưu địa chỉ lịch sử, số đọc/khai báo, người xác nhận, lý do và phiên bản. Chặn ghi đè phiên bản cũ và truy cập chéo tổ chức.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Theo dõi upload, nhận việc, lỗi và thử lại theo revision/job. Chỉ trả GlobalId đã có bằng chứng. Thử hai yêu cầu start đồng thời trên suất cuối, cùng người trên hai máy, quyền khác và ranh giới hết hạn. Đếm bản ghi theo quyền và học viên, không theo QR.</li>
+</ul>
+<!-- Red team -->
+<p>Chạy hai yêu cầu bằng hai kết nối vào DB thử, ghi số bản ghi và quyền của từng kết quả. Bổ sung trường hợp hai tổ chức cố truy cập cùng revision. Không coi ca PostgreSQL bị bỏ qua là đạt.</p>
+<!-- Red team -->
+<p>Thử tài khoản của tổ chức B truy vấn lỗi và tệp của tổ chức A qua mã revision. Phải từ chối cả khi biết mã, không tiết lộ dữ liệu qua lỗi. Dùng BuildingTenantIsolationTests.cs làm điểm xuất phát. Kiểm tra cả đọc và gắn PDF nhầm công trình, kể cả hai công trình cùng tổ chức. BuildingPc06Profile.sql dòng 54, 64–68 chưa đủ chứng minh có lỗi truy cập qua API. Chỉ đề xuất sửa khi ca thử chứng minh sai phạm. Không đổi thời hạn phiên theo giả thuyết người dùng tự đặt được, vì LearnerSessions.cs dòng 41, 102 và 135 lấy giá trị từ cấu hình máy chủ có giới hạn.</p>
+</article><article><h3>Điểm đối chiếu</h3><ul>
+<li><code>Fire3D/Fire3D.Application/FireSafety/PlanDossier.cs</code></li>
+<li><code>Fire3D/Fire3D.AuthTests/BuildingPc06Tests.cs</code></li>
+<li><code>Fire3D/Fire3D.AuthTests/LearnerSessionsPostgresTests.cs</code></li>
+<li><code>Fire3D/Fire3D.AuthTests/BuildingTenantIsolationTests.cs</code></li>
+</ul>
+<h3>Điều kiện hoàn tất</h3><p>Chạy <code>ak host gate -- dotnet test Fire3D/Fire3D.AuthTests --filter &quot;FullyQualifiedName~BuildingPc06|FullyQualifiedName~BuildingTenantIsolation|FullyQualifiedName~LearnerSessions&quot;</code> trên PostgreSQL thử. Yêu cầu ca DB thực sự chạy, lưu kết quả đã ẩn danh.</p>
+</article></div><button type="button" data-open="d2">Chi tiết giai đoạn 2</button><dialog aria-label="Chi tiết giai đoạn 2" id="d2"><nav><b>02 · BE #257</b><form method="dialog"><button>Đóng</button></form></nav><small>phase: 2 · title: &quot;Kiểm thử hồ sơ và quyền dịch vụ&quot; · status: pending · priority: P1 · dependencies: [1]</small><h2>Kiểm thử hồ sơ và quyền dịch vụ</h2>
+<h2>Mục tiêu</h2>
+<p>Thống nhất phân nhóm, xác nhận IFC và kiểm chứng suất theo quyền trên môi trường thử.</p>
+<p>Chỉ bắt đầu khi có kết quả đối chứng của giai đoạn 1. Chỉ cho triển khai khi maintainer BE xác nhận một develop có đầy đủ nghiệp vụ. Bản kế hoạch này cho phép kiểm kê chỉ đọc trước quyết định đó.</p>
+<h2>Tệp cần đối chiếu trên main 35a6096</h2>
+<ul>
+<li><code>Fire3D/Fire3D.Application/FireSafety/PlanDossier.cs</code></li>
+<li><code>Fire3D/Fire3D.AuthTests/BuildingPc06Tests.cs</code></li>
+<li><code>Fire3D/Fire3D.AuthTests/LearnerSessionsPostgresTests.cs</code></li>
+<li><code>Fire3D/Fire3D.AuthTests/BuildingTenantIsolationTests.cs</code></li>
+</ul>
+<h2>Công việc</h2>
+<ul>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Lập test đỏ trước cho diện tích null, 0, sát và đúng từng ngưỡng. Xét nhóm cao nhất có thể kết luận. Khi dữ liệu thiếu còn ảnh hưởng nhóm, giữ nháp, trả trạng thái thiếu và danh sách trường còn thiếu, không dùng kết luận dưới ngưỡng. Dùng chung hàm cho Building và hồ sơ.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Bổ sung danh mục chỉ đọc theo quyền cho tổ chức và cấu hình loại cho Admin. Chỉ cho tái dùng quy tắc được hỗ trợ. Thử Nhà ở tập thể trong dữ liệu thử, giữ mã Apartment/School. Kiểm tra mã tỉnh và cấp dưới, lưu địa chỉ lịch sử, số đọc/khai báo, người xác nhận, lý do và phiên bản. Chặn ghi đè phiên bản cũ và truy cập chéo tổ chức.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Theo dõi upload, nhận việc, lỗi và thử lại theo revision/job. Chỉ trả GlobalId đã có bằng chứng. Thử hai yêu cầu start đồng thời trên suất cuối, cùng người trên hai máy, quyền khác và ranh giới hết hạn. Đếm bản ghi theo quyền và học viên, không theo QR.</li>
+</ul>
+<!-- Red team -->
+<p>Chạy hai yêu cầu bằng hai kết nối vào DB thử, ghi số bản ghi và quyền của từng kết quả. Bổ sung trường hợp hai tổ chức cố truy cập cùng revision. Không coi ca PostgreSQL bị bỏ qua là đạt.</p>
+<!-- Red team -->
+<p>Thử tài khoản của tổ chức B truy vấn lỗi và tệp của tổ chức A qua mã revision. Phải từ chối cả khi biết mã, không tiết lộ dữ liệu qua lỗi. Dùng BuildingTenantIsolationTests.cs làm điểm xuất phát. Kiểm tra cả đọc và gắn PDF nhầm công trình, kể cả hai công trình cùng tổ chức. BuildingPc06Profile.sql dòng 54, 64–68 chưa đủ chứng minh có lỗi truy cập qua API. Chỉ đề xuất sửa khi ca thử chứng minh sai phạm. Không đổi thời hạn phiên theo giả thuyết người dùng tự đặt được, vì LearnerSessions.cs dòng 41, 102 và 135 lấy giá trị từ cấu hình máy chủ có giới hạn.</p>
+<h2>Kiểm tra và điều kiện hoàn tất</h2>
+<p>Chạy <code>ak host gate -- dotnet test Fire3D/Fire3D.AuthTests --filter &quot;FullyQualifiedName~BuildingPc06|FullyQualifiedName~BuildingTenantIsolation|FullyQualifiedName~LearnerSessions&quot;</code> trên PostgreSQL thử. Yêu cầu ca DB thực sự chạy, lưu kết quả đã ẩn danh.</p>
+<h2>Giới hạn và xử lý khi có sai lệch</h2>
+<p>Sao lưu và thử khôi phục trước thay đổi DB. Triển khai bổ sung trước, giữ đọc mã cũ, dừng ghi mới nếu sai tenant, nhóm hoặc suất. Không xóa bản ghi đã cấp. Hoàn nguyên ứng dụng về bản tương thích, chỉ khôi phục DB theo quy trình có phê duyệt.</p>
+<p>Chỉ sử dụng môi trường và dữ liệu thử được phép. Lưu kết quả đã ẩn danh theo mã ca, phiên bản, dự kiến, thực tế, người thử và ngày. Đánh dấu rõ ca chưa chạy.</p>
+</dialog></section><section id="tests"><div class="tag">Tiêu chí nghiệm thu</div><ul>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Cho lưu nháp. Chung cư 4 hoặc 5 tầng thiếu diện tích phải báo chưa đủ dữ liệu nếu diện tích có thể đổi nhóm. Trường hợp 7 tầng đã xác định được Nhóm 1 theo quy tắc hiện tại. Kiểm tra cả sát ngưỡng và đúng ngưỡng ở hai loại.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Giữ mã Apartment và School. Đề xuất danh mục do API cung cấp, tái sử dụng quy tắc hiện có cho Nhà ở tập thể trên dữ liệu thử. Loại thiếu quy tắc chưa được phát hành. Chưa mở thêm loại huấn luyện thật khi chưa chốt phạm vi.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Kiểm tra mã địa phương thuộc đúng tỉnh. Đọc được địa chỉ cũ. Giữ riêng số liệu IFC, số khai báo, bản xác nhận và lý do chênh lệch theo phiên bản. Chỉ người được phân quyền mới được xác nhận.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Chứng minh quy trình lưu file, nhận việc, thử lại và truy vấn lỗi không lẫn tổ chức hay phiên bản. Giữ mã lỗi và các GlobalId từ worker khi có, không đoán vị trí.</li>
+<li><input type="checkbox" aria-label="Chưa thực hiện" disabled> Kiểm chứng quét, tải, bắt đầu học, học lại cùng quyền, đổi công trình, hết kỳ và hai người tranh suất cuối. Không đổi đơn vị tính phí. So sánh số suất trước và sau ở DB thử nghiệm.</li>
+</ul>
+</section><section><h2>Quyết định còn mở</h2><p>Maintainer BE cần xác nhận cách tích hợp chuỗi phụ thuộc từ main và SHA develop có thể dùng. Chưa được triển khai.</p>
+<h3>Căn cứ và giới hạn</h3><p>Trên <code>main</code> tại <code>35a6096</code>, <code>Fire3D/Fire3D.Application/Buildings/BuildingFacility.cs</code> dòng 17–34 giới hạn hai loại. Diện tích có thể trống nhưng hàm vẫn trả nhóm. <code>BuildingPc06Profile.sql</code> dòng 12 cũng giới hạn hai mã. <code>RuntimeRubricMetrics.sql</code> dòng 217 tìm suất bằng quyền dịch vụ và học viên. <code>develop</code> tại <code>df69fa9</code> chưa có <code>BuildingRiskGroup</code>. Phải đối chiếu nhánh trước khi giao việc sửa code. Không đồng bộ nhánh trong issue này.</p>
+<p>Không áp migration, triển khai production hay xử lý thay BE #253. Mọi thay đổi dữ liệu về sau cần bản sao lưu đã kiểm tra khả năng khôi phục và chiến lược tương thích hồ sơ cũ.</p>
+<details><summary>Kiểm tra kế hoạch và phản biện</summary><p>Ngày 17/12/2026, chủ dự án xác nhận tạo issue theo bản dự thảo, lập kế hoạch cho sáu repo và hoãn gameplay. Kế hoạch chỉ mô tả công việc, chưa có kết quả chạy sản phẩm.</p>
+<h3>Verification Results</h3>
+<p>Đã so nội dung với issue, phiên bản nguồn, đường dẫn từng tệp, phạm vi ngoài gameplay và tiêu chí của cả hai giai đoạn. Điều kiện còn thiếu là lựa chọn đường tích hợp. Giai đoạn 2 vẫn bị chặn.</p>
+<h2>Red Team Review</h2>
+<p><strong>Giai đoạn 2.</strong> Quyền được khóa khi cấp suất. Phải đo bằng hai giao dịch thực và xác minh đúng một suất cuối. Không suy luận chỉ từ màn hình. Căn cứ tại <code>RuntimeRubricMetrics.sql:214–222</code>. Chạy hai yêu cầu bằng hai kết nối vào DB thử, ghi số bản ghi và quyền của từng kết quả. Bổ sung trường hợp hai tổ chức cố truy cập cùng revision. Không coi ca PostgreSQL bị bỏ qua là đạt.</p>
+<p>Không coi diff toàn thư mục là rỗng. Kiểm tra trực tiếp tại hai SHA cho thấy 853 tệp thay đổi trong Fire3D. Thiếu lớp phân nhóm mới là lý do giữ chặn.</p>
+<p><strong>Kiểm tra dữ liệu trong giai đoạn 2.</strong> Thử tài khoản của tổ chức B truy vấn lỗi và tệp của tổ chức A qua mã revision. Phải từ chối cả khi biết mã, không tiết lộ dữ liệu qua lỗi. Dùng BuildingTenantIsolationTests.cs làm điểm xuất phát. Kiểm tra cả đọc và gắn PDF nhầm công trình, kể cả hai công trình cùng tổ chức. BuildingPc06Profile.sql dòng 54, 64–68 chưa đủ chứng minh có lỗi truy cập qua API. Chỉ đề xuất sửa khi ca thử chứng minh sai phạm. Không đổi thời hạn phiên theo giả thuyết người dùng tự đặt được, vì LearnerSessions.cs dòng 41, 102 và 135 lấy giá trị từ cấu hình máy chủ có giới hạn.</p>
+<h3>Whole-Plan Consistency Sweep</h3>
+<p>Đã đọc lại plan.md, phase-01-start.md và phase-02-verify.md. Đã đối chiếu liên kết, thứ tự, trách nhiệm và ranh giới dữ liệu giữa hai giai đoạn. Không phát hiện mâu thuẫn giữa các tệp. Các kết quả chưa đo không được tính là đã đạt.</p>
+</details></section><footer><a href="https://github.com/Capstone-FA26SE186-Fire3D/BE/issues/257">https://github.com/Capstone-FA26SE186-Fire3D/BE/issues/257</a></footer></main><script>document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>document.getElementById(b.dataset.open).showModal())</script></html>
