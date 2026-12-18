@@ -1,0 +1,95 @@
+using System.Text.Json;
+using Fire3D.API.Authorization;
+using Fire3D.API.OpenApi;
+using Fire3D.Application.Authentication;
+using Fire3D.Application.Buildings;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Fire3D.API.Controllers;
+
+[ApiController]
+[Authorize(Roles = "OrganizationUser,PlatformAdmin")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public sealed class BuildingReviewController(IBuildingReviewStore store) : ControllerBase
+{
+    [HttpGet("/api/building-categories")]
+    [ProducesResponseType<JsonElement>(200)]
+    public Task<IActionResult> Categories(CancellationToken ct) => Run("Categories", null, new { }, null, null, ct);
+
+    [HttpGet("/api/admin/building-categories")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ProducesResponseType<JsonElement>(200)]
+    public Task<IActionResult> AdminCategories(CancellationToken ct) => Run("AdminCategories", null, new { }, null, null, ct);
+
+    /// <summary>Changes a category label or active state. Existing rule keys are immutable; additional categories stay inactive drafts.</summary>
+    [HttpPut("/api/admin/building-categories/{code}")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(412)]
+    [ProducesResponseType<ProblemDetails>(422)]
+    [ProducesResponseType<ProblemDetails>(428)]
+    public Task<IActionResult> Category(string code, BuildingCategoryRequest request,
+        [FromHeader(Name = "If-Match"), RequiredRequestHeader] string? ifMatch, CancellationToken ct) =>
+        Run("PutCategory", null, new { code, request.Label, request.IsActive, request.RuleKey }, null, ifMatch, ct);
+
+    [HttpGet("/api/address-catalog/provinces")]
+    [ProducesResponseType<JsonElement>(200)]
+    public Task<IActionResult> Provinces(CancellationToken ct) => Run("Provinces", null, new { }, null, null, ct);
+
+    [HttpGet("/api/address-catalog/wards")]
+    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    public Task<IActionResult> Wards([FromQuery] string? provinceCode, CancellationToken ct) => Run("Wards", null, new { provinceCode }, null, null, ct);
+
+    [HttpGet("/api/buildings/{id:guid}/facility-confirmations")]
+    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ResponseHeader("ETag")]
+    public Task<IActionResult> Confirmation(Guid id, [FromQuery] Guid revisionId, CancellationToken ct) =>
+        Run("GetConfirmation", id, new { sourceRevisionId = revisionId }, null, null, ct);
+
+    /// <summary>Records an immutable comparison of the declaration and accepted worker result, bound to this revision and attempt.</summary>
+    [HttpPost("/api/buildings/{id:guid}/facility-confirmations")]
+    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    [ProducesResponseType<ProblemDetails>(412)]
+    [ProducesResponseType<ProblemDetails>(422)]
+    [ProducesResponseType<ProblemDetails>(428)]
+    [ResponseHeader("ETag")]
+    public Task<IActionResult> Confirm(Guid id, FacilityConfirmationRequest request,
+        [FromHeader(Name = "If-Match"), RequiredRequestHeader] string? ifMatch,
+        [FromHeader(Name = "Idempotency-Key"), RequiredRequestHeader] string? key, CancellationToken ct)
+    {
+        // PostgreSQL jsonb cannot represent NUL, so reject it before parameter binding.
+        // Other reason validation remains authoritative inside the transactional gate.
+        if (request.Reason?.Contains('\0') == true)
+            return Task.FromResult<IActionResult>(Failure(new AuthError("VALIDATION_ERROR",
+                "Ghi chú chứa ký tự không được hỗ trợ.", 422,
+                new Dictionary<string, string[]> { ["reason"] = ["Ghi chú không được chứa ký tự NUL."] })));
+        return Run("Confirm", id, request, key, ifMatch, ct);
+    }
+
+    private async Task<IActionResult> Run(string action, Guid? building, object input, string? key, string? tag, CancellationToken ct)
+    {
+        long? expected = null;
+        if (action is "Confirm" or "PutCategory")
+        {
+            if (string.IsNullOrWhiteSpace(tag)) return Failure("PRECONDITION_REQUIRED", "Send the ETag in If-Match.", 428);
+            // Category creation uses the explicit absent-row ETag "0".
+            if (action == "PutCategory" && tag == "\"0\"") expected = 0;
+            else if (BuildingEtag.TryParse(tag, out var parsed)) expected = parsed;
+            else return Failure("VALIDATION_ERROR", "If-Match must be a quoted version.", 400);
+        }
+        var result = await store.ExecuteAsync(action, User.GetActorId(), User.GetSessionFamilyId(), building, input, key, expected, ct);
+        if (!result.IsSuccess) return Failure(result.Error!);
+        if (result.Value.TryGetProperty("etag", out var etag)) Response.Headers.ETag = etag.GetString();
+        return Ok(result.Value);
+    }
+
+    private ObjectResult Failure(AuthError error) => Problem(statusCode: error.Status, title: error.Message,
+        extensions: new Dictionary<string, object?> { ["code"] = error.Code, ["errors"] = error.Errors });
+    private ObjectResult Failure(string code, string message, int status) => Failure(new AuthError(code, message, status));
+}

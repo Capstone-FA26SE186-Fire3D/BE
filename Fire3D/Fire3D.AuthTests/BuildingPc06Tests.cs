@@ -16,16 +16,16 @@ public sealed class BuildingPc06RuleTests
     [InlineData("Apartment", 4, 3000.0, "Group1")]       // issue case
     [InlineData("School", 2, 1400.0, "BelowThreshold")]  // issue case
     [InlineData("Apartment", 7, null, "Group1")]
-    [InlineData("Apartment", 5, null, "Group2")]
+    [InlineData("Apartment", 5, null, null)]
     [InlineData("Apartment", 4, 2999.99, "Group2")]
     [InlineData("Apartment", 4, 1000.0, "Group2")]
     [InlineData("Apartment", 4, 999.99, "BelowThreshold")]
     [InlineData("School", 5, null, "Group1")]
     [InlineData("School", 4, 3000.0, "Group1")]
-    [InlineData("School", 3, null, "Group2")]
+    [InlineData("School", 3, null, null)]
     [InlineData("School", 1, 1500.0, "Group2")]
     [InlineData("School", 2, 1499.99, "BelowThreshold")]
-    public void Risk_group_follows_the_decree_thresholds(string type, int floors, double? area, string expected) =>
+    public void Risk_group_follows_the_decree_thresholds(string type, int floors, double? area, string? expected) =>
         Assert.Equal(expected, BuildingRiskGroup.Compute(type, floors, area is null ? null : (decimal)area.Value));
 
     [Fact]

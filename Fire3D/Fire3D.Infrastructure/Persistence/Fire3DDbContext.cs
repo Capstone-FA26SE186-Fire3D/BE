@@ -272,6 +272,8 @@ public partial class Fire3DDbContext : DbContext
                 .HasDefaultValueSql("now()")
                 .HasColumnName("created_at");
             entity.Property(e => e.District).HasColumnName("district");
+            entity.Property(e => e.ProvinceCode).HasColumnName("province_code");
+            entity.Property(e => e.WardCode).HasColumnName("ward_code");
             entity.Property(e => e.Geojson)
                 .HasColumnType("jsonb")
                 .HasColumnName("geojson");

@@ -55,6 +55,8 @@ internal sealed class CreateBuildingCommandHandler(IBuildingStore store, IAuthSt
                 Address = request.Location.Address?.Trim(),
                 City = request.Location.City?.Trim(),
                 District = request.Location.District?.Trim(),
+                ProvinceCode = request.Location.ProvinceCode,
+                WardCode = request.Location.WardCode,
                 Latitude = request.Location.Latitude,
                 Longitude = request.Location.Longitude,
                 Geojson = request.Location.Geojson,
@@ -82,6 +84,7 @@ internal sealed class CreateBuildingCommandHandler(IBuildingStore store, IAuthSt
 
         var (outcome, storedId) = await store.CreateBuildingOnceAsync(building, location, contact, command.ActorId, now,
             command.IdempotencyKey!, BuildingCommandKey.Hash(organizationId.Value, request), ct);
+        if (outcome == BuildingWriteOutcome.CategoryInactive) return AuthResult<BuildingResponse>.Fail("VALIDATION_ERROR", "Choose an active building category.", 400, new Dictionary<string, string[]> { ["buildingType"] = ["This building category is inactive."] });
         if (outcome == BuildingWriteOutcome.KeyConflict)
             return AuthResult<BuildingResponse>.Fail("IDEMPOTENCY_KEY_CONFLICT", "This Idempotency-Key was already used to create a different Building.", 409);
         if (outcome == BuildingWriteOutcome.Rejected)
@@ -95,7 +98,7 @@ internal sealed class CreateBuildingCommandHandler(IBuildingStore store, IAuthSt
                 : AuthResult<BuildingResponse>.Ok(BuildingMapping.ToResponse(stored));
         }
 
-        BuildingLocationResponse? locationResponse = location != null ? new BuildingLocationResponse(location.Id, location.Address, location.City, location.District, location.Latitude, location.Longitude, location.Geojson) : null;
+        BuildingLocationResponse? locationResponse = location != null ? new BuildingLocationResponse(location.Id, location.Address, location.City, location.District, location.Latitude, location.Longitude, location.Geojson, location.ProvinceCode, location.WardCode) : null;
         BuildingContactResponse? contactResponse = contact != null ? new BuildingContactResponse(contact.Id, contact.ContactName, contact.ContactRole, contact.Phone, contact.Email, contact.IsPrimary) : null;
 
         var response = BuildingMapping.ToResponse(building) with { Location = locationResponse, Contact = contactResponse };

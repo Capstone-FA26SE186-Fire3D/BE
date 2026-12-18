@@ -194,3 +194,11 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 | `validate_quotation_snapshot_write` | `Billing/Schema.sql` | `20261002090000_AddBuildingBilling` |
 | `validate_service_entitlement_write` | `Billing/Schema.sql` | `20261002090000_AddBuildingBilling` |
 | `validate_v7_quotation_contract` | `Billing/BillingV7UpgradeTopUp.sql` | `20261011110000_AddBillingUpgradeTopUp` |
+
+
+## Review 3 additive definitions (20261218100000_BuildingReview3)
+
+- `building_review3_gate`, `review3_guard_category`, `review3_immutable_confirmation`: `Persistence/Sql/BuildingReview3.sql`.
+- `review3_safe_issue_evidence`: `Persistence/Sql/Review3WorkerEvidence.sql`.
+- `review3_valid_confirmation_reason` and the reason validation/storage projection of `building_review3_gate`: forward migration `20261218110000_Review3ConfirmationReason`, `Persistence/Sql/Review3ConfirmationReason.sql`. The gate is patched from its live definition, preserving ownership/security/ACLs.
+- `processing_worker_gate_before_streams` (base `ExitDoorConfirmation.sql`) and `plan_dossier_gate` (base `ScenarioPlanDossier.sql`) are now patched by `Review3WorkerEvidence.sql` using the live `pg_get_functiondef` with exactly-one-needle assertions. The static inventory generator cannot infer these dynamic patches. Other function body, ownership, security and caller grants are preserved.

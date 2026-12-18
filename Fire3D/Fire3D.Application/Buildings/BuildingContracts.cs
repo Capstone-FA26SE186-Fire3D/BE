@@ -3,7 +3,7 @@ using Fire3D.Application.Administration;
 namespace Fire3D.Application.Buildings;
 
 public sealed record CreateBuildingContactRequest(string ContactName, string? ContactRole, string? Phone, string? Email, bool IsPrimary);
-public sealed record CreateBuildingLocationRequest(string? Address, string? City, string? District, decimal? Latitude, decimal? Longitude, string? Geojson);
+public sealed record CreateBuildingLocationRequest(string? Address, string? City, string? District, decimal? Latitude, decimal? Longitude, string? Geojson, string? ProvinceCode = null, string? WardCode = null);
 
 /// <summary>buildingType: Apartment or School (BE#212). The PC06 facility fields are optional; riskGroup is computed by the server.</summary>
 public sealed record CreateBuildingRequest(
@@ -34,7 +34,7 @@ public sealed record UpdateBuildingRequest(
     IReadOnlyList<EmergencyContact>? EmergencyContacts = null);
 
 public sealed record BuildingContactResponse(Guid Id, string ContactName, string? ContactRole, string? Phone, string? Email, bool IsPrimary);
-public sealed record BuildingLocationResponse(Guid Id, string? Address, string? City, string? District, decimal? Latitude, decimal? Longitude, string? Geojson);
+public sealed record BuildingLocationResponse(Guid Id, string? Address, string? City, string? District, decimal? Latitude, decimal? Longitude, string? Geojson, string? ProvinceCode = null, string? WardCode = null);
 
 public sealed record BuildingResponse(
     Guid Id, 
@@ -53,7 +53,11 @@ public sealed record BuildingResponse(
     string? FacilityHeadPhone = null,
     OnSiteForce? OnSiteForce = null,
     IReadOnlyList<EmergencyContact>? EmergencyContacts = null,
-    Guid? SignedPlanDocumentId = null);
+    Guid? SignedPlanDocumentId = null)
+{
+    public string RiskStatus => BuildingRiskGroup.Status(BuildingType, TotalFloors, FloorAreaSquareMeters);
+    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
+}
 
 public sealed record BuildingSummaryResponse(
     Guid Id,
@@ -63,7 +67,12 @@ public sealed record BuildingSummaryResponse(
     bool IsActive,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    string? RiskGroup = null);
+    string? RiskGroup = null,
+    decimal? FloorAreaSquareMeters = null)
+{
+    public string RiskStatus => BuildingRiskGroup.Status(BuildingType, TotalFloors, FloorAreaSquareMeters);
+    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
+}
 
 public sealed record BuildingFilter(int Page, int PageSize, string? Search, bool? IsActive);
 

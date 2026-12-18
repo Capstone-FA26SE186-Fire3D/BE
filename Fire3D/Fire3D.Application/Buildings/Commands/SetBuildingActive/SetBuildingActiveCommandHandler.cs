@@ -32,7 +32,8 @@ internal sealed class SetBuildingActiveCommandHandler(IBuildingStore store, IAut
             building = current!;
         }
 
-        var response = new BuildingSummaryResponse(building.Id, building.Name, building.BuildingType, building.TotalFloors, building.IsActive, building.CreatedAt, building.UpdatedAt);
+        var response = new BuildingSummaryResponse(building.Id, building.Name, building.BuildingType, building.TotalFloors, building.IsActive, building.CreatedAt, building.UpdatedAt,
+            BuildingRiskGroup.Compute(building.BuildingType, building.TotalFloors, building.FloorAreaSquareMeters), building.FloorAreaSquareMeters);
         return AuthResult<BuildingSummaryResponse>.Ok(response);
     }
 

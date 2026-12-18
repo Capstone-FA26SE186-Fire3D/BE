@@ -1,14 +1,16 @@
 # Route inventory generated from OpenAPI
 
-304 HTTP operations in the captured source test artifact. Includes metadata only; this is not a completion or deployment checklist. Run the generator again after route/metadata changes. Role/tenant/lifecycle and feature evidence: [selected-api-contract.md](selected-api-contract.md), [auth-api-checklist.md](auth-api-checklist.md), [api-implementation-checklist.md](api-implementation-checklist.md).
+319 HTTP operations in the captured source artifact. Metadata inventory only; source/test/deployment acceptance is tracked separately in [the implementation checklist](api-implementation-checklist.md). Regenerate with scripts/generate-api-inventory.ps1 after contract changes.
 
 | Method | Endpoint | Authentication metadata | Required headers | Declared responses |
 |---|---|---|---|---|
 | GET | /api/accounts | Bearer | None | 200, 429 |
 | POST | /api/accounts | Bearer | None | 201, 429 |
 | GET | /api/accounts/{id} | Bearer | None | 200, 429 |
-| PATCH | /api/accounts/{id}/email | Bearer | If-Match | 200, 400, 409, 412, 428, 429 |
+| PATCH | /api/accounts/{id}/email | Bearer | If-Match | 200, 429 |
 | PATCH | /api/accounts/{id}/status | Bearer | None | 200, 429 |
+| GET | /api/address-catalog/provinces | Bearer | None | 200 |
+| GET | /api/address-catalog/wards | Bearer | None | 200, 400 |
 | GET | /api/admin/ai/policies | Bearer | None | 200, 400 |
 | POST | /api/admin/ai/policies | Bearer | Idempotency-Key | 201, 409, 422 |
 | POST | /api/admin/ai/policies/{id}/end | Bearer | Idempotency-Key | 200, 404, 409, 422 |
@@ -24,6 +26,8 @@
 | GET | /api/admin/billing/quota-policies | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
 | POST | /api/admin/billing/quota-policies | Bearer | None | 201, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/admin/billing/quota-policies/{id} | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
+| GET | /api/admin/building-categories | Bearer | None | 200 |
+| PUT | /api/admin/building-categories/{code} | Bearer | If-Match | 200, 412, 422, 428 |
 | GET | /api/admin/buildings/{buildingId}/trials | Bearer | None | 200, 401, 403, 404 |
 | POST | /api/admin/buildings/{buildingId}/trials | Bearer | None | 201, 400, 401, 403, 404, 409 |
 | PATCH | /api/admin/buildings/{buildingId}/trials/{entitlementId} | Bearer | None | 200, 400, 401, 403, 404, 409 |
@@ -43,24 +47,22 @@
 | PATCH | /api/admin/feedback/{id}/status | Bearer | If-Match | 200, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/admin/ifc-processing/policies | Bearer | None | 200, 400, 401, 403, 404 |
 | POST | /api/admin/ifc-processing/policies | Bearer | None | 201, 400, 401, 403, 404 |
-| GET | /api/admin/organizations/{organizationId}/ifc-processing | Bearer | None | 200, 401, 403, 404 |
-| GET | /api/organizations/me/ifc-processing | Bearer | None | 200, 401, 403 |
 | GET | /api/admin/knowledge-sources | Bearer | None | 200, 400 |
 | POST | /api/admin/knowledge-sources | Bearer | Idempotency-Key | 201, 409, 422 |
+| GET | /api/admin/knowledge-sources/{id} | Bearer | None | 200, 404 |
+| POST | /api/admin/knowledge-sources/{id}/{operation} | Bearer | If-Match | 200, 409, 412, 428 |
+| POST | /api/admin/knowledge-sources/{id}/verify | Bearer | None | 200, 404 |
 | POST | /api/admin/knowledge-sources/upload-intent | Bearer | Idempotency-Key | 200, 400, 409, 503 |
 | POST | /api/admin/knowledge-sources/uploads/{uploadId}/complete | Bearer | None | 201, 400, 404, 409, 422, 503 |
 | POST | /api/admin/knowledge-sources/warm | Bearer | None | 200, 503 |
-| GET | /api/admin/knowledge-sources/{id} | Bearer | None | 200, 404 |
-| POST | /api/admin/knowledge-sources/{id}/verify | Bearer | None | 200, 404 |
-| POST | /api/admin/knowledge-sources/{id}/{operation} | Bearer | If-Match | 200, 409, 412, 428 |
-| POST | /api/admin/learn/media/images/upload-intent | Bearer | Idempotency-Key | 200, 400, 409, 503 |
 | POST | /api/admin/learn/media/images/{uploadId}/complete | Bearer | None | 200, 400, 404, 409, 422, 503 |
+| POST | /api/admin/learn/media/images/upload-intent | Bearer | Idempotency-Key | 200, 400, 409, 503 |
 | POST | /api/admin/learn/media/validate | Bearer | None | 200, 422 |
 | GET | /api/admin/learn/posts | Bearer | None | 200 |
 | POST | /api/admin/learn/posts | Bearer | Idempotency-Key | 201, 409, 422 |
 | GET | /api/admin/learn/posts/{id} | Bearer | None | 200, 404 |
-| POST | /api/admin/learn/posts/{id}/versions | Bearer | Idempotency-Key | 201, 409, 422 |
 | POST | /api/admin/learn/posts/{id}/{operation} | Bearer | If-Match | 200, 409, 412, 428 |
+| POST | /api/admin/learn/posts/{id}/versions | Bearer | Idempotency-Key | 201, 409, 422 |
 | GET | /api/admin/learn/situations | Bearer | None | 200, 400 |
 | POST | /api/admin/learn/situations | Bearer | Idempotency-Key | 201, 409 |
 | PATCH | /api/admin/learn/situations/{id} | Bearer | None | 200, 400, 404 |
@@ -81,6 +83,7 @@
 | GET | /api/admin/organizations/{organizationId}/analytics/operations | Bearer | None | 200, 400, 401, 403, 404 |
 | GET | /api/admin/organizations/{organizationId}/analytics/training | Bearer | None | 200, 400, 401, 403, 404 |
 | GET | /api/admin/organizations/{organizationId}/analytics/training/export | Bearer | None | 200, 400, 403, 404, 422, 429 |
+| GET | /api/admin/organizations/{organizationId}/ifc-processing | Bearer | None | 200, 401, 403, 404 |
 | GET | /api/admin/payments/payos/checkouts | Bearer | None | 200, 400, 401, 403, 404, 409, 503 |
 | POST | /api/admin/payments/payos/checkouts/{id}/reconcile | Bearer | None | 202, 400, 401, 403, 404, 409, 503 |
 | GET | /api/admin/payments/payos/requests | Bearer | None | 200, 400, 401, 403, 404, 409, 503 |
@@ -116,12 +119,12 @@
 | POST | /api/auth/change-password | Bearer | None | 204, 400, 401 |
 | PUT | /api/auth/devices | Bearer | X-Installation-Key | 200, 400, 403, 409 |
 | DELETE | /api/auth/devices/{deviceUuid} | Bearer | X-Installation-Key | 204, 400 |
+| POST | /api/auth/first-login/google | Anonymous | None | 200, 401, 403, 409 |
+| POST | /api/auth/first-login/resend | Anonymous | None | 202, 401, 429, 503 |
+| POST | /api/auth/first-login/verify | Anonymous | None | 200, 400, 401, 503 |
 | POST | /api/auth/forgot-password | Anonymous | None | 202, 400, 429, 503 |
 | POST | /api/auth/google/onboarding/complete | Anonymous | None | 201, 400, 403, 409, 503 |
-| POST | /api/auth/first-login/google | Anonymous | None | 200, 401, 403, 409, 503 |
-| POST | /api/auth/first-login/resend | Anonymous | None | 202, 401, 429 |
-| POST | /api/auth/first-login/verify | Anonymous | None | 200, 400, 401 |
-| POST | /api/auth/login | Anonymous | None | 200, 400, 401, 403 |
+| POST | /api/auth/login | Anonymous | None | 200, 400, 401, 403, 429, 503 |
 | POST | /api/auth/login-firebase | Anonymous | None | 200, 400, 401, 403, 409, 429, 503 |
 | POST | /api/auth/logout | Bearer | None | 204 |
 | POST | /api/auth/logout-all | Bearer | None | 204, 401 |
@@ -131,9 +134,9 @@
 | POST | /api/auth/register | Anonymous | None | 201, 400, 409 |
 | POST | /api/auth/register/organization | Anonymous | None | 201, 400, 409 |
 | POST | /api/auth/register/trainee | Anonymous | None | 201, 400, 409 |
-| POST | /api/auth/registration/request-otp | Anonymous | None | 202, 400, 409, 429 |
-| POST | /api/auth/registration/verify-otp | Anonymous | None | 200, 400 |
-| POST | /api/auth/resend-verification | Anonymous | None | 202, 400, 409, 429 |
+| POST | /api/auth/registration/request-otp | Anonymous | None | 202, 400, 409, 429, 503 |
+| POST | /api/auth/registration/verify-otp | Anonymous | None | 200, 400, 503 |
+| POST | /api/auth/resend-verification | Anonymous | None | 202, 400, 409, 429, 503 |
 | POST | /api/auth/reset-password | Anonymous | None | 204, 400, 409, 503 |
 | POST | /api/auth/verify-email | Anonymous | None | 204, 400 |
 | GET | /api/billing/enterprise-quote-requests | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
@@ -150,6 +153,7 @@
 | GET | /api/billing/quotations/{id}/checkouts | Bearer | None | 200, 400, 401, 403, 404, 409, 503 |
 | GET | /api/billing/service-packages | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/billing/service-packages/{id} | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
+| GET | /api/building-categories | Bearer | None | 200 |
 | GET | /api/buildings | Bearer | None | 200 |
 | POST | /api/buildings | Bearer | Idempotency-Key | 201, 400, 401, 403, 409 |
 | GET | /api/buildings/{buildingId}/editor-preview | Bearer | None | 200, 400, 401, 403, 404, 503 |
@@ -164,30 +168,30 @@
 | PUT | /api/buildings/{id} | Bearer | If-Match | 200, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/buildings/{id}/access | Bearer | None | 200 |
 | PATCH | /api/buildings/{id}/access | Bearer | If-Match | 200 |
+| GET | /api/buildings/{id}/facility-confirmations | Bearer | None | 200, 404 |
+| POST | /api/buildings/{id}/facility-confirmations | Bearer | If-Match, Idempotency-Key | 200, 400, 404, 409, 412, 422, 428 |
+| POST | /api/buildings/{id}/participation/verify | Bearer | None | 200, 400, 401, 403, 404 |
 | DELETE | /api/buildings/{id}/participation-code | Bearer | If-Match | 200 |
 | POST | /api/buildings/{id}/participation-code/rotate | Bearer | If-Match | 200 |
-| POST | /api/buildings/{id}/participation/verify | Bearer | None | 200, 400, 401, 403, 404 |
+| GET | /api/buildings/{id}/plan-dossier | Bearer | None | 200, 401, 403, 404, 422 |
 | GET | /api/buildings/{id}/revisions | Bearer | None | 200, 400, 401, 403, 404 |
 | POST | /api/buildings/{id}/revisions/upload-url | Bearer | Idempotency-Key | 201, 400, 401, 403, 404 |
 | GET | /api/buildings/{id}/service-entitlement | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
-| GET | /api/buildings/{id}/trainings | Bearer | None | 200, 400, 404 |
 | GET | /api/buildings/{id}/signed-plan | Bearer | None | 302, 401, 403, 404, 503 |
-| GET | /api/buildings/{id}/plan-dossier | Bearer | None | 200, 401, 403, 404, 422 |
 | POST | /api/buildings/{id}/signed-plan/upload-intent | Bearer | Idempotency-Key | 200, 400, 401, 403, 404, 409, 503 |
 | POST | /api/buildings/{id}/signed-plan/uploads/{uploadId}/complete | Bearer | None | 200, 400, 401, 403, 404, 409, 422, 503 |
+| GET | /api/buildings/{id}/trainings | Bearer | None | 200, 400, 404 |
 | GET | /api/expert/reviews | Bearer | None | 200, 400, 401, 403 |
 | GET | /api/expert/reviews/{id} | Bearer | None | 200, 401, 403, 404 |
-| GET | /api/expert/reviews/{id}/preview | Bearer | None | 200, 401, 403, 404, 503 |
 | POST | /api/expert/reviews/{id}/approve | Bearer | If-Match, Idempotency-Key | 200, 400, 401, 403, 404, 409, 412, 428 |
+| GET | /api/expert/reviews/{id}/preview | Bearer | None | 200, 401, 403, 404, 503 |
 | POST | /api/expert/reviews/{id}/reject | Bearer | If-Match, Idempotency-Key | 200, 400, 401, 403, 404, 409, 412, 428 |
-| GET | /api/revisions/{revisionId}/fire-infrastructures | Bearer | None | 200, 401, 403, 404 |
-| POST | /api/revisions/{revisionId}/fire-infrastructures | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409 |
-| GET | /api/fire-infrastructures/{id} | Bearer | None | 200, 401, 403, 404 |
-| PUT | /api/fire-infrastructures/{id} | Bearer | If-Match | 200, 400, 401, 403, 404, 409, 412, 422, 428 |
-| POST | /api/fire-infrastructures/{id}/validate | Bearer | None | 200, 401, 403, 404 |
-| POST | /api/fire-infrastructures/{id}/submit | Bearer | If-Match, Idempotency-Key | 200, 400, 401, 403, 404, 409, 412, 422, 428 |
 | GET | /api/feedback | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
 | POST | /api/feedback | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409, 412, 428 |
+| GET | /api/fire-infrastructures/{id} | Bearer | None | 200, 401, 403, 404 |
+| PUT | /api/fire-infrastructures/{id} | Bearer | If-Match | 200, 400, 401, 403, 404, 409, 412, 422, 428 |
+| POST | /api/fire-infrastructures/{id}/submit | Bearer | If-Match, Idempotency-Key | 200, 400, 401, 403, 404, 409, 412, 422, 428 |
+| POST | /api/fire-infrastructures/{id}/validate | Bearer | None | 200, 401, 403, 404 |
 | GET | /api/ifc/upload-limits | Bearer | None | 200, 401, 403 |
 | GET | /api/knowledge-sources/files/{fileId} | Anonymous | None | 302, 404, 503 |
 | GET | /api/learn/bookmarks | Bearer | None | 200, 400 |
@@ -210,6 +214,9 @@
 | POST | /api/me/password | Bearer | None | 204, 400, 401, 409, 503 |
 | GET | /api/organizations | Bearer | None | 200, 429 |
 | POST | /api/organizations | Bearer | None | 201, 429 |
+| GET | /api/organizations/{id} | Bearer | None | 200, 429 |
+| PATCH | /api/organizations/{id} | Bearer | If-Match | 200, 400, 404, 409, 412, 428, 429 |
+| PATCH | /api/organizations/{id}/status | Bearer | None | 200, 429 |
 | GET | /api/organizations/me | Bearer | None | 200, 401, 403 |
 | PATCH | /api/organizations/me | Bearer | If-Match | 200, 400, 401, 403, 409, 412, 428 |
 | GET | /api/organizations/me/ai-quota | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
@@ -218,28 +225,26 @@
 | GET | /api/organizations/me/analytics/operations | Bearer | None | 200, 400, 401, 403 |
 | GET | /api/organizations/me/analytics/training | Bearer | None | 200, 400, 401, 403, 404 |
 | GET | /api/organizations/me/analytics/training/export | Bearer | None | 200, 400, 403, 404, 422, 429 |
+| GET | /api/organizations/me/ifc-processing | Bearer | None | 200, 401, 403 |
 | GET | /api/organizations/me/notifications | Bearer | None | 200, 400, 401, 403, 404 |
 | PATCH | /api/organizations/me/notifications/{id}/read | Bearer | None | 200, 400, 401, 403, 404 |
 | GET | /api/organizations/me/work-in-progress | Bearer | None | 200, 400, 401, 403 |
-| GET | /api/organizations/{id} | Bearer | None | 200, 429 |
-| PATCH | /api/organizations/{id} | Bearer | If-Match | 200, 400, 404, 409, 412, 428, 429 |
-| PATCH | /api/organizations/{id}/status | Bearer | None | 200, 429 |
 | GET | /api/payments/payos/checkouts/{id} | Bearer | None | 200, 400, 401, 403, 404, 409, 503 |
 | POST | /api/payments/payos/create | Bearer | Idempotency-Key | 200, 201, 202, 400, 401, 403, 404, 409, 503 |
 | GET | /api/payments/payos/requests/{id} | Bearer | None | 200, 400, 401, 403, 404, 409, 503 |
 | POST | /api/payments/payos/requests/{id}/cancel | Bearer | Idempotency-Key | 200, 202, 400, 401, 403, 404, 409, 503 |
 | POST | /api/payments/payos/webhook | Anonymous | None | 200, 400, 401, 403, 404, 409, 503 |
-| POST | /api/playtests/handoffs/redeem | Bearer | None | 200, 401, 403, 404, 409 |
 | GET | /api/playtests/{playtestId} | Bearer | None | 200, 401, 403, 404 |
 | POST | /api/playtests/{playtestId}/cancel | Bearer | Idempotency-Key | 200, 400, 401, 403, 404, 409 |
 | POST | /api/playtests/{playtestId}/complete | Bearer | Idempotency-Key | 200, 400, 401, 403, 404, 409, 422 |
 | POST | /api/playtests/{playtestId}/events:batch | Bearer | None | 200, 401, 403, 404, 409, 422 |
 | POST | /api/playtests/{playtestId}/handoffs | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409, 503 |
 | POST | /api/playtests/{playtestId}/heartbeat | Bearer | None | 200, 401, 403, 404, 409 |
-| POST | /api/playtests/{playtestId}/launch-grants | Bearer | Idempotency-Key | 200, 400, 401, 403, 404, 409, 503 |
 | POST | /api/playtests/{playtestId}/launched | Bearer | None | 200, 401, 403, 404, 409, 422 |
+| POST | /api/playtests/{playtestId}/launch-grants | Bearer | Idempotency-Key | 200, 400, 401, 403, 404, 409, 503 |
 | GET | /api/playtests/{playtestId}/package | Bearer | None | 200, 401, 403, 404, 409 |
 | POST | /api/playtests/{playtestId}/start | Bearer | Idempotency-Key | 200, 400, 404, 409, 503 |
+| POST | /api/playtests/handoffs/redeem | Bearer | None | 200, 401, 403, 404, 409 |
 | GET | /api/processing-jobs/{jobId} | Bearer | None | 200, 400, 401, 403, 404 |
 | GET | /api/processing-jobs/{jobId}/qa | Bearer | None | 200, 400, 401, 403, 404 |
 | POST | /api/processing-jobs/{jobId}/retry | Bearer | None | 202, 400, 401, 403, 404, 409, 429 |
@@ -260,6 +265,8 @@
 | POST | /api/revisions/{revisionId}/confirm-for-training | Bearer | None | 200, 400, 401, 403, 404, 409, 429 |
 | GET | /api/revisions/{revisionId}/equipment-candidates | Bearer | None | 200, 401, 403, 404, 409 |
 | PATCH | /api/revisions/{revisionId}/equipment-decisions | Bearer | If-Match | 200, 400, 401, 403, 404, 409, 412, 422, 428 |
+| GET | /api/revisions/{revisionId}/fire-infrastructures | Bearer | None | 200, 401, 403, 404 |
+| POST | /api/revisions/{revisionId}/fire-infrastructures | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409 |
 | GET | /api/revisions/{revisionId}/issues | Bearer | None | 200, 400, 401, 403, 404 |
 | POST | /api/revisions/{revisionId}/process | Bearer | Idempotency-Key | 202, 400, 404, 409, 422, 429 |
 | GET | /api/revisions/{revisionId}/processing-jobs | Bearer | None | 200, 400, 401, 403, 404 |
@@ -275,11 +282,6 @@
 | POST | /api/scenario-drafts/{draftId}/validate-state | Bearer | None | 200, 400, 403, 404 |
 | GET | /api/scenario-interactions/catalog | Bearer | None | 200 |
 | GET | /api/scenario-rubrics/catalog | Bearer | None | 200, 401, 403, 404 |
-| POST | /api/scenario-versions/{id}/package-builds | Bearer | Idempotency-Key | 202, 400 (incl. BUILD_TARGET_UNSUPPORTED), 409 (incl. PROCESSING_JOB_ACTIVE) |
-| POST | /api/scenario-versions/{id}/submit | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409 |
-| GET | /api/scenario-versions/{versionId} | Bearer | None | 200, 400, 403, 404 |
-| GET | /api/scenario-versions/{versionId}/readiness | Bearer | None | 200, 401, 403, 404 |
-| GET | /api/scenario-versions/{versionId}/review | Bearer | None | 200, 401, 403, 404 |
 | POST | /api/scenarios | Bearer | Idempotency-Key | 201, 400, 404 |
 | GET | /api/scenarios/{scenarioId} | Bearer | None | 200, 400, 403, 404 |
 | POST | /api/scenarios/{scenarioId}/draft | Bearer | Idempotency-Key | 201, 400, 404 |
@@ -288,6 +290,11 @@
 | GET | /api/scenarios/{scenarioId}/playtests | Bearer | None | 200, 400, 401, 403, 404 |
 | POST | /api/scenarios/{scenarioId}/playtests | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409, 503 |
 | GET | /api/scenarios/{scenarioId}/versions | Bearer | None | 200, 400, 403, 404 |
+| POST | /api/scenario-versions/{id}/package-builds | Bearer | Idempotency-Key | 202, 400, 409 |
+| POST | /api/scenario-versions/{id}/submit | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409 |
+| GET | /api/scenario-versions/{versionId} | Bearer | None | 200, 400, 403, 404 |
+| GET | /api/scenario-versions/{versionId}/readiness | Bearer | None | 200, 401, 403, 404 |
+| GET | /api/scenario-versions/{versionId}/review | Bearer | None | 200, 401, 403, 404 |
 | GET | /api/support/tickets | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
 | POST | /api/support/tickets | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/support/tickets/{id} | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |

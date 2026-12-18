@@ -9,7 +9,7 @@ internal static class JsonCommandGate
  public static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
  public static async Task<AuthResult<JsonElement>> Execute(Fire3DDbContext db,string function,string action,Guid actor,Guid? family,Guid? resource,object input,string? key,long? expected,CancellationToken ct)
  {
-  if(function is not ("release_access_gate" or "publish_release_gate" or "support_command_gate" or "scenario_review_read_gate" or "authoring_readiness_gate" or "training_list_gate" or "expert_review_gate" or "expert_review_admin_gate" or "fire_infrastructure_gate" or "plan_dossier_gate" or "ifc_processing_policy_gate"))throw new ArgumentException("Unknown gate.",nameof(function));
+  if(function is not ("building_review3_gate" or "release_access_gate" or "publish_release_gate" or "support_command_gate" or "scenario_review_read_gate" or "authoring_readiness_gate" or "training_list_gate" or "expert_review_gate" or "expert_review_admin_gate" or "fire_infrastructure_gate" or "plan_dossier_gate" or "ifc_processing_policy_gate"))throw new ArgumentException("Unknown gate.",nameof(function));
   await db.Database.OpenConnectionAsync(ct);
   await using var command=new NpgsqlCommand($"SELECT {function}(@action,@actor,@family,@resource,@input,@key,@expected)::text",(NpgsqlConnection)db.Database.GetDbConnection());
   command.Parameters.AddWithValue("action",action);command.Parameters.AddWithValue("actor",actor);
@@ -24,6 +24,9 @@ internal static class JsonCommandGate
  // Codes a client shows to a person get their own sentence; everything else keeps the generic one.
  private static string Message(string code)=>code switch
  {
+  "FACILITY_GEOMETRY_REQUIRED"=>"Process the IFC model successfully before confirming this facility.",
+  "FACILITY_INVENTORY_REQUIRED"=>"Run IFC processing with a worker that provides the complete inventory before confirming this facility.",
+  "BUILDING_CATEGORY_RULE_IMMUTABLE"=>"Existing category rule keys cannot change; additional categories must stay inactive drafts.",
   "PLAN_SCENARIO_COVERAGE_INCOMPLETE"=>"Publishing needs an Approved situation in working hours and one outside them on this fire infrastructure (errors.workingHours lists what is missing).",
   "FIRE_INFRASTRUCTURE_NOT_APPROVED"=>"Use a fire infrastructure version that passed thẩm định (Approved).",
   "FIRE_INFRASTRUCTURE_LOCKED"=>"An Approved fire infrastructure is locked; create a new version to change it.",

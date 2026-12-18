@@ -47,6 +47,8 @@ internal sealed class UpdateBuildingCommandHandler(IBuildingStore store, IAuthSt
                 Address = request.Location.Address?.Trim(),
                 City = request.Location.City?.Trim(),
                 District = request.Location.District?.Trim(),
+                ProvinceCode = request.Location.ProvinceCode,
+                WardCode = request.Location.WardCode,
                 Latitude = request.Location.Latitude,
                 Longitude = request.Location.Longitude,
                 Geojson = request.Location.Geojson,
@@ -74,6 +76,7 @@ internal sealed class UpdateBuildingCommandHandler(IBuildingStore store, IAuthSt
 
         switch (await store.UpdateBuildingWithAuditAsync(building, location, contact, command.ActorId, now, ct, expected))
         {
+            case BuildingWriteOutcome.CategoryInactive: return AuthResult<BuildingResponse>.Fail("VALIDATION_ERROR", "Choose an active building category.", 400, new Dictionary<string, string[]> { ["buildingType"] = ["This building category is inactive."] });
             case BuildingWriteOutcome.Stale: return Stale();
             case BuildingWriteOutcome.Written: break;
             default: return AuthResult<BuildingResponse>.Fail("BUILDING_MUTATION_FAILED", "Building could not be updated.", 409);

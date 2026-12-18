@@ -22,7 +22,11 @@ public sealed record PlanDossierFacility(string Name, string? FacilityHeadName, 
     IReadOnlyList<EmergencyContact> EmergencyContacts, IReadOnlyList<PlanDossierEquipmentCount> Equipment, JsonNode WaterSources);
 public sealed record PlanDossierEquipmentCount(string CatalogKey, int Count);
 /// <summary>Mục III: RiskGroup is computed like the Building response (Phụ lục II Nghị định 105/2025/NĐ-CP).</summary>
-public sealed record PlanDossierHazard(string? BuildingType, string? RiskGroup, int TotalFloors, decimal? FloorAreaSquareMeters);
+public sealed record PlanDossierHazard(string? BuildingType, string? RiskGroup, int TotalFloors, decimal? FloorAreaSquareMeters)
+{
+    public string RiskStatus => BuildingRiskGroup.Status(BuildingType, TotalFloors, FloorAreaSquareMeters);
+    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
+}
 /// <summary>Mục IV.1: the newest version of each scenario on the infrastructure, numbered in creation order.</summary>
 public sealed record PlanDossierScenario(int Number, Guid ScenarioId, string ScenarioName, Guid ScenarioVersionId, int VersionNumber,
     string? Audience, JsonNode? Assumption, string? WorkingHours, string ReviewStatus, DateTimeOffset? ReviewedAt);
