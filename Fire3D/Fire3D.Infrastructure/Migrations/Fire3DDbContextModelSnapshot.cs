@@ -672,6 +672,9 @@ namespace Fire3D.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("district");
 
+                    b.Property<string>("ProvinceCode").HasColumnType("text").HasColumnName("province_code");
+                    b.Property<string>("WardCode").HasColumnType("text").HasColumnName("ward_code");
+
                     b.Property<string>("Geojson")
                         .HasColumnType("jsonb")
                         .HasColumnName("geojson");

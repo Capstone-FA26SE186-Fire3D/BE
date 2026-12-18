@@ -30,6 +30,10 @@ internal static class BuildingValidation
         }
         if (location is not null)
         {
+            if (location.ProvinceCode is not null && !AddressCatalog.ProvinceExists(location.ProvinceCode))
+                errors["location.provinceCode"] = ["Select a province code from the official catalogue."];
+            if (location.WardCode is not null && !AddressCatalog.WardBelongsTo(location.WardCode, location.ProvinceCode))
+                errors["location.wardCode"] = ["Select a ward belonging to the selected province."];
             Text("location.city", location.City, 255);
             Text("location.district", location.District, 255);
             if (location.Latitude is < -90 or > 90 || (location.Latitude is decimal lat && decimal.Round(lat, 8) != lat))

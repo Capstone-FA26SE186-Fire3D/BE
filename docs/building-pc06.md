@@ -2,6 +2,8 @@
 
 Flow 1 PC06, design §2 (`docs/flow1-pc06-target-design.md`). Migration `20261124100000_BuildingPc06Profile`.
 
+See [Review 3 additive catalog, address, risk and confirmation contract](review3-building-contract.md) for migration `20261218100000_BuildingReview3`.
+
 ## buildingType
 
 - `Apartment` | `School` only, **required** on `POST /api/buildings` and `PUT /api/buildings/{id}`. Any other value (or none): `400 VALIDATION_ERROR` with `errors.buildingType`.
@@ -21,7 +23,7 @@ Flow 1 PC06, design §2 (`docs/flow1-pc06-target-design.md`). Migration `2026112
 
 ## riskGroup (computed, never stored)
 
-Phụ lục II Nghị định 105/2025/NĐ-CP, from `buildingType`, `totalFloors` and `floorAreaSquareMeters`. It is `null` without a type.
+Phụ lục II Nghị định 105/2025/NĐ-CP, from `buildingType`, `totalFloors` and `floorAreaSquareMeters`. It is `null` without a supported type, or when floor area is missing and floors alone do not prove Group1. Details, lists and dossier hazards expose `riskStatus` and `riskMissingFields`; a missing area is never zero.
 
 | Type | Group1 | Group2 | Otherwise |
 |---|---|---|---|

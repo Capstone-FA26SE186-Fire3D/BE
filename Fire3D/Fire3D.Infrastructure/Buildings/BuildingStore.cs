@@ -36,7 +36,7 @@ public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
         // A page past the end has no rows to carry the total, so only then count separately.
         var count = rows.Count > 0 ? rows[0].Total : filter.Page == 1 ? 0 : await query.CountAsync(ct);
 
-        return new PageResponse<BuildingSummaryResponse>(rows.Select(x => x.Item with { RiskGroup = BuildingRiskGroup.Compute(x.Item.BuildingType, x.Item.TotalFloors, x.FloorAreaSquareMeters) }).ToList(), count, filter.Page, filter.PageSize);
+        return new PageResponse<BuildingSummaryResponse>(rows.Select(x => x.Item with { RiskGroup = BuildingRiskGroup.Compute(x.Item.BuildingType, x.Item.TotalFloors, x.FloorAreaSquareMeters), FloorAreaSquareMeters = x.FloorAreaSquareMeters }).ToList(), count, filter.Page, filter.PageSize);
     }
 
     public async Task<bool> TryCreateBuildingAsync(Building building, BuildingLocation? location, BuildingContact? contact, CancellationToken ct)
@@ -79,6 +79,7 @@ public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
         if (receipt is not null)
             return receipt.InputHash == inputHash && Guid.TryParse(receipt.BuildingId, out var first)
                 ? (BuildingWriteOutcome.Replayed, first) : (BuildingWriteOutcome.KeyConflict, Guid.Empty);
+        if (!await CategorySelectableAsync(building.BuildingType, ct)) return (BuildingWriteOutcome.CategoryInactive, Guid.Empty);
         db.Buildings.Add(building);
         if (location is not null) db.Set<BuildingLocation>().Add(location);
         if (contact is not null) db.Set<BuildingContact>().Add(contact);
@@ -91,6 +92,14 @@ public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
             """, ct);
         await transaction.CommitAsync(ct);
         return (BuildingWriteOutcome.Written, building.Id);
+    }
+
+    private async Task<bool> CategorySelectableAsync(string? code, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"fire3d:building-categories"},0))", ct);
+        return await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM building_categories WHERE code={code} AND is_active) AS "Value"
+            """).SingleAsync(ct);
     }
 
     private sealed class CommandReceiptRow
@@ -120,7 +129,7 @@ public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
             {
                 existing.BuildingLocation.Address = location.Address;
                 existing.BuildingLocation.City = location.City;
-                existing.BuildingLocation.District = location.District;
+                existing.BuildingLocation.District = location.District; existing.BuildingLocation.ProvinceCode = location.ProvinceCode; existing.BuildingLocation.WardCode = location.WardCode;
                 existing.BuildingLocation.Latitude = location.Latitude;
                 existing.BuildingLocation.Longitude = location.Longitude;
                 existing.BuildingLocation.Geojson = location.Geojson;
@@ -162,13 +171,14 @@ public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
         if (existing is null) return BuildingWriteOutcome.Rejected;
         if (expectedVersion is { } expected && BuildingEtag.Version(existing.UpdatedAt) != expected) return BuildingWriteOutcome.Stale;
         now = BuildingEtag.Next(now, existing.UpdatedAt);
+        if (existing.BuildingType != building.BuildingType && !await CategorySelectableAsync(building.BuildingType, ct)) return BuildingWriteOutcome.CategoryInactive;
         existing.Name = building.Name; existing.BuildingType = building.BuildingType; existing.TotalFloors = building.TotalFloors; existing.UpdatedAt = now;
         existing.FloorAreaSquareMeters = building.FloorAreaSquareMeters; existing.FacilityHeadName = building.FacilityHeadName; existing.FacilityHeadPhone = building.FacilityHeadPhone; existing.OnSiteForce = building.OnSiteForce; existing.EmergencyContacts = building.EmergencyContacts;
         if (location is not null)
         {
             // A first location has a client-generated key: mark it Added, or EF treats it as existing and issues an UPDATE of 0 rows.
             if (existing.BuildingLocation is null) { location.BuildingId = existing.Id; db.Add(location); existing.BuildingLocation = location; }
-            else { existing.BuildingLocation.Address = location.Address; existing.BuildingLocation.City = location.City; existing.BuildingLocation.District = location.District; existing.BuildingLocation.Latitude = location.Latitude; existing.BuildingLocation.Longitude = location.Longitude; existing.BuildingLocation.Geojson = location.Geojson; existing.BuildingLocation.UpdatedAt = now; }
+            else { existing.BuildingLocation.Address = location.Address; existing.BuildingLocation.City = location.City; existing.BuildingLocation.District = location.District; existing.BuildingLocation.ProvinceCode = location.ProvinceCode; existing.BuildingLocation.WardCode = location.WardCode; existing.BuildingLocation.Latitude = location.Latitude; existing.BuildingLocation.Longitude = location.Longitude; existing.BuildingLocation.Geojson = location.Geojson; existing.BuildingLocation.UpdatedAt = now; }
         }
         if (contact is not null)
         {

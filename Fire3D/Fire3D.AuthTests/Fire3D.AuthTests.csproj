@@ -20,4 +20,6 @@
   <ItemGroup><Compile Include="../Fire3D.IfcTests/EditorContractFixtures.cs" Link="Shared/EditorContractFixtures.cs" /></ItemGroup>
   <ItemGroup><None Include="../../docs/auth-api-checklist.md" Link="auth-api-checklist.md" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><None Include="../../database/redis-otp-cutover.sql" Link="redis-otp-cutover.sql" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+<ItemGroup><None Update="Fixtures/Review3/building_metadata.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+<ItemGroup><None Update="Fixtures/Review3/registered-issues.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

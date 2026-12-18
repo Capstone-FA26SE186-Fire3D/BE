@@ -15,6 +15,10 @@ public partial class BuildingLocation
 
     public string? District { get; set; }
 
+    public string? ProvinceCode { get; set; }
+
+    public string? WardCode { get; set; }
+
     public decimal? Latitude { get; set; }
 
     public decimal? Longitude { get; set; }

@@ -1,0 +1,114 @@
+[
+  {
+    "severity": "Warning",
+    "code": "IFC_LOW_CONFIDENCE_DEVICE",
+    "message": "2 device(s) need confirmation.",
+    "ifcGlobalIds": [
+      "0000000000000000003qBA",
+      "0000000000000000003q9u"
+    ],
+    "evidence": {
+      "step": "qa"
+    }
+  },
+  {
+    "severity": "Warning",
+    "code": "IFC_NO_BODY_GEOMETRY",
+    "message": "1 element(s) have no Body geometry.",
+    "ifcGlobalIds": [
+      "0000000000000000003qAt"
+    ],
+    "evidence": {
+      "step": "qa"
+    }
+  },
+  {
+    "code": "IFC_INVENTORY_SUMMARY",
+    "severity": "Info",
+    "message": "Full source IFC entity inventory; doors are candidates, not confirmed exits.",
+    "evidence": {
+      "step": "inventory",
+      "schemaVersion": "fet3d.ifc-inventory/1",
+      "source": "worker",
+      "counts": {
+        "storeys": 4,
+        "spaces": 2,
+        "doors": 3,
+        "stairs": 1,
+        "stairFlights": 3,
+        "ramps": 1,
+        "rampFlights": 1
+      },
+      "stairGrouping": {
+        "method": "explicit-IfcRelAggregates",
+        "groups": [
+          {
+            "ifcGlobalId": "0000000000000000003qBk",
+            "flightGlobalIds": [
+              "000000000000000000001b",
+              "000000000000000000001c"
+            ],
+            "flightCount": 2,
+            "flightsComplete": true
+          }
+        ],
+        "groupCount": 1,
+        "groupsComplete": true,
+        "ungroupedFlightGlobalIds": [
+          "000000000000000000001d"
+        ],
+        "ungroupedFlightCount": 1,
+        "ungroupedFlightsComplete": true,
+        "limit": 100
+      },
+      "lists": {
+        "spaces": {
+          "sourceCount": 2,
+          "emittedCount": 2,
+          "limit": 20000,
+          "complete": true
+        },
+        "portals": {
+          "sourceCount": 4,
+          "emittedCount": 4,
+          "limit": 20000,
+          "complete": true
+        }
+      },
+      "mapping": {
+        "missingGeometryCount": 6,
+        "missingSemanticCount": 0
+      }
+    }
+  },
+  {
+    "code": "IFC_MAPPING_INCOMPLETE",
+    "severity": "Warning",
+    "message": "Some source entities have no geometry or semantic mapping.",
+    "evidence": {
+      "step": "mapping",
+      "missingGeometryCount": 6,
+      "missingSemanticCount": 0
+    },
+    "ifcGlobalIds": [
+      "000000000000000000001b",
+      "000000000000000000001c",
+      "000000000000000000001d",
+      "000000000000000000001h",
+      "000000000000000000001i",
+      "0000000000000000003qAt"
+    ]
+  },
+  {
+    "code": "IFC_STAIR_GROUPING_INCOMPLETE",
+    "severity": "Warning",
+    "message": "Stair flights without an explicit stair aggregate remain ungrouped.",
+    "evidence": {
+      "step": "inventory",
+      "ungroupedFlightCount": 1
+    },
+    "ifcGlobalIds": [
+      "000000000000000000001d"
+    ]
+  }
+]

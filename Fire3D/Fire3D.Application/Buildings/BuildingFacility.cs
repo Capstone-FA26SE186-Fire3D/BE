@@ -29,11 +29,19 @@ public static class BuildingRiskGroup
     public static string? Compute(string? buildingType, int totalFloors, decimal? floorAreaSquareMeters) => buildingType switch
     {
         BuildingTypes.Apartment => totalFloors >= 7 || floorAreaSquareMeters >= 3000m ? Group1
-            : totalFloors >= 5 || floorAreaSquareMeters >= 1000m ? Group2 : BelowThreshold,
+            : floorAreaSquareMeters is null ? null : totalFloors >= 5 || floorAreaSquareMeters >= 1000m ? Group2 : BelowThreshold,
         BuildingTypes.School => totalFloors >= 5 || floorAreaSquareMeters >= 3000m ? Group1
-            : totalFloors >= 3 || floorAreaSquareMeters >= 1500m ? Group2 : BelowThreshold,
+            : floorAreaSquareMeters is null ? null : totalFloors >= 3 || floorAreaSquareMeters >= 1500m ? Group2 : BelowThreshold,
         _ => null
     };
+    public static string Status(string? type, int floors, decimal? area) => Compute(type, floors, area) is null ? "Incomplete" : "Complete";
+    public static string[] MissingFields(string? type, int floors, decimal? area)
+    {
+        if (Compute(type, floors, area) is not null) return [];
+        return BuildingTypes.All.Contains(type ?? "") ? ["floorAreaSquareMeters"]
+            : area is null ? ["buildingType", "floorAreaSquareMeters"] : ["buildingType"];
+    }
+
 }
 
 /// <summary>Validation, storage and read-back of the PC06 facility fields of a Building.</summary>

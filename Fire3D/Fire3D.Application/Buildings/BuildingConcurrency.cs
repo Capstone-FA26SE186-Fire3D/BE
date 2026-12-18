@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Fire3D.Application.Buildings;
 
-public enum BuildingWriteOutcome { Written, Replayed, Rejected, Stale, KeyConflict }
+public enum BuildingWriteOutcome { Written, Replayed, Rejected, Stale, KeyConflict, CategoryInactive }
 
 /// <summary>Building ETag: the quoted updated_at in microseconds since the Unix epoch (PostgreSQL precision).
 /// The v7 buildings table has no revision column; every Building write moves updated_at forward by at least 1 µs.</summary>
@@ -39,7 +39,7 @@ internal static class BuildingMapping
 {
     internal static BuildingResponse ToResponse(Fire3D.Domain.Entities.Building building) => new(building.Id, building.Name, building.BuildingType,
         building.TotalFloors, building.IsActive, building.OrganizationId, building.CreatedAt, building.UpdatedAt,
-        building.BuildingLocation is { } l ? new BuildingLocationResponse(l.Id, l.Address, l.City, l.District, l.Latitude, l.Longitude, l.Geojson) : null,
+        building.BuildingLocation is { } l ? new BuildingLocationResponse(l.Id, l.Address, l.City, l.District, l.Latitude, l.Longitude, l.Geojson, l.ProvinceCode, l.WardCode) : null,
         building.BuildingContact is { } c ? new BuildingContactResponse(c.Id, c.ContactName, c.ContactRole, c.Phone, c.Email, c.IsPrimary) : null,
         BuildingRiskGroup.Compute(building.BuildingType, building.TotalFloors, building.FloorAreaSquareMeters), building.FloorAreaSquareMeters,
         building.FacilityHeadName, building.FacilityHeadPhone, BuildingFacility.Force(building), BuildingFacility.Contacts(building), building.SignedPlanDocumentId);
@@ -64,7 +64,7 @@ public static class BuildingCommandKey
             location = request.Location is null ? null : new
             {
                 address = request.Location.Address?.Trim(), city = request.Location.City?.Trim(), district = request.Location.District?.Trim(),
-                request.Location.Latitude, request.Location.Longitude, request.Location.Geojson
+                request.Location.Latitude, request.Location.Longitude, request.Location.Geojson, request.Location.ProvinceCode, request.Location.WardCode
             },
             contact = request.Contact is null ? null : new
             {
@@ -73,6 +73,15 @@ public static class BuildingCommandKey
             },
             facility = BuildingFacility.Normalized(request.FloorAreaSquareMeters, request.FacilityHeadName, request.FacilityHeadPhone, request.OnSiteForce, request.EmergencyContacts)
         };
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(normalized))));
+        var payload = JsonSerializer.SerializeToNode(normalized)!;
+        // Existing receipts used the legacy location shape. Adding null properties would
+        // make the same retried request conflict after upgrading the application.
+        if (request.Location is { ProvinceCode: null, WardCode: null })
+        {
+            var location = payload["location"]!.AsObject();
+            location.Remove("ProvinceCode");
+            location.Remove("WardCode");
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload.ToJsonString())));
     }
 }

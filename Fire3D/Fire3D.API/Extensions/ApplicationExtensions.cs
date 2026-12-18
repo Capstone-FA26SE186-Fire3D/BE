@@ -162,6 +162,7 @@ public static class ApplicationExtensions
         services.AddScoped<Fire3D.Application.Ifc.IIfcProcessingPolicies, Fire3D.Infrastructure.Ifc.IfcProcessingPolicies>();
         services.AddScoped<Fire3D.Application.Support.ISupportService,Fire3D.Infrastructure.Support.SupportService>();
         services.AddScoped<Fire3D.Application.Buildings.IBuildingAccessService,Fire3D.Infrastructure.Buildings.BuildingAccessService>();
+        services.AddScoped<Fire3D.Application.Buildings.IBuildingReviewStore, Fire3D.Infrastructure.Buildings.BuildingReviewStore>();
         services.AddScoped<Fire3D.Application.Buildings.IBuildingStore, Fire3D.Infrastructure.Buildings.BuildingStore>();
         services.AddScoped<Fire3D.Application.Buildings.Queries.GetTrainings.ITrainingReadStore, Fire3D.Infrastructure.Buildings.TrainingReadStore>();
         services.AddMediatR(options =>

@@ -26,16 +26,17 @@ public sealed partial class AuthIntegrationTests
     }
 
     // Fake worker: one Geometry attempt with preview_glb (editor metadata) and building_metadata (detected equipment).
-    private async Task<Guid> SeedEquipmentGeometry(Guid revision, JsonObject building, object[]? previewIssues = null)
+    private async Task<Guid> SeedEquipmentGeometry(Guid revision, JsonObject building, object[]? previewIssues = null, Guid? jobId = null)
     {
         Guid run = default;
         await WithProcessingRuntime(async (api, worker) =>
         {
             await using var db = BuildingContext(api);
             var store = new ProcessingRuntimeStore(db, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:ProcessingExecutor"] = worker }).Build());
-            var job = (await store.RequestAsync(adminId, revision, "equipment-" + revision, default)).Value;
+            var job = jobId ?? (await store.RequestAsync(adminId, revision, "equipment-" + revision, default)).Value;
+            var inputHash = (string)(await ScalarAsync($"SELECT input_hash FROM processing_jobs WHERE id='{job}'"))!;
             var delivery = await store.ExecuteAsync("Claim", null, null, null, default);
-            var claimed = (await store.ExecuteAsync("Claim", job, WorkerInput(new { eventKey = delivery.GetProperty("eventKey").GetString(), payloadHash = delivery.GetProperty("payloadHash").GetString(), inputHash = IfcHash, toolchainVersion = "fake-ifc-equipment" }), default)).Value;
+            var claimed = (await store.ExecuteAsync("Claim", job, WorkerInput(new { eventKey = delivery.GetProperty("eventKey").GetString(), payloadHash = delivery.GetProperty("payloadHash").GetString(), inputHash, toolchainVersion = "fake-ifc-equipment" }), default)).Value;
             var attemptId = claimed.GetProperty("attemptId").GetGuid(); var leaseToken = claimed.GetProperty("leaseToken").GetGuid(); var prefix = claimed.GetProperty("outputPrefix").GetString();
             string? hash = null;
             foreach (var (type, metadata) in new[] { ("preview_glb", (JsonNode)EditorContractFixtures.Geometry()), ("building_metadata", building) })
@@ -46,6 +47,8 @@ public sealed partial class AuthIntegrationTests
             }
             var completed = await store.ExecuteAsync("Complete", job, WorkerInput(new { attemptId, leaseToken, outputHash = hash }), default);
             Assert.True(completed.IsSuccess, completed.Error?.Code); run = completed.Value.GetProperty("validationRunId").GetGuid();
+            var ack = await store.ExecuteAsync("Ack", delivery.GetProperty("eventKey").GetString(), delivery.GetProperty("leaseToken").GetGuid(), claimed.GetProperty("receiptId").GetGuid(), default);
+            Assert.Equal("OK",ack.GetProperty("code").GetString());
         });
         return run;
     }

@@ -84,7 +84,10 @@ public sealed partial class AuthIntegrationTests
         Assert.Equal("Nguyễn Văn A", dossier["facility"]!["facilityHeadName"]!.GetValue<string>());
         var equipment = dossier["facility"]!["equipment"]!.AsArray().Single()!;
         Assert.Equal(("equipment.extinguisher", 1), (equipment["catalogKey"]!.GetValue<string>(), equipment["count"]!.GetValue<int>()));
-        Assert.Equal(("Apartment", "Group2"), (dossier["hazard"]!["buildingType"]!.GetValue<string>(), dossier["hazard"]!["riskGroup"]!.GetValue<string>()));
+        Assert.Equal("Apartment", dossier["hazard"]!["buildingType"]!.GetValue<string>());
+        Assert.Null(dossier["hazard"]!["riskGroup"]);
+        Assert.Equal("Incomplete", dossier["hazard"]!["riskStatus"]!.GetValue<string>());
+        Assert.Equal("floorAreaSquareMeters", Assert.Single(dossier["hazard"]!["riskMissingFields"]!.AsArray())!.GetValue<string>());
         // The scenario without a snapshot is not listed; the two situations are numbered 1, 2 with their PC06 fields.
         var scenarios = dossier["scenarios"]!.AsArray();
         Assert.Equal([1, 2], scenarios.Select(s => s!["number"]!.GetValue<int>()));

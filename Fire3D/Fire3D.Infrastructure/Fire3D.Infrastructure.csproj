@@ -180,4 +180,7 @@
   <ItemGroup><EmbeddedResource Include="Persistence/Sql/ExpertContentReview.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.ExpertContentReview.sql" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Persistence/Sql/FireInfrastructure.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.FireInfrastructure.sql" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Persistence/Sql/ScenarioPlanDossier.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.ScenarioPlanDossier.sql" /></ItemGroup>
+<ItemGroup><EmbeddedResource Include="Persistence/Sql/BuildingReview3.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.BuildingReview3.sql" /></ItemGroup>
+<ItemGroup><EmbeddedResource Include="Persistence/Sql/Review3WorkerEvidence.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.Review3WorkerEvidence.sql" /></ItemGroup>
+<ItemGroup><EmbeddedResource Include="Persistence/Sql/Review3ConfirmationReason.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.Review3ConfirmationReason.sql" /></ItemGroup>
 </Project>
