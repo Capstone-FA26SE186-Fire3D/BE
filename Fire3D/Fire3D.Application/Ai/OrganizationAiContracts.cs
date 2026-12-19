@@ -93,9 +93,14 @@ public sealed class OrganizationAiOptions
     public int MaxAttempts { get; init; } = 3;
     public int BackoffSeconds { get; init; } = 30;
     public int PollSeconds { get; init; } = 5;
+    /// <summary>
+    /// Requests this instance sends to the adapter at the same time (1-8). With one loop every answer waited behind the slowest call
+    /// in flight (a scenario draft can take the whole lease); the claim is SKIP LOCKED, so loops never take the same request.
+    /// </summary>
+    public int Concurrency { get; init; } = 3;
     public bool BaseUrlValid => Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.IsLoopback);
     public bool TimingValid => TimeoutSeconds is >= 5 and <= 600 && LeaseSeconds > TimeoutSeconds && LeaseSeconds <= 3600 && MaxAttempts is >= 1 and <= 10
-        && BackoffSeconds is >= 1 and <= 3600 && PollSeconds is >= 1 and <= 300
+        && BackoffSeconds is >= 1 and <= 3600 && PollSeconds is >= 1 and <= 300 && Concurrency is >= 1 and <= 8
         && (ScenarioDraftTimeoutSeconds is null || ScenarioDraftTimeoutSeconds is >= 5 and <= 600 && LeaseSeconds > ScenarioDraftTimeoutSeconds);
     /// <summary>A value of the section has the wrong type (e.g. TimeoutSeconds=abc); set by the binder wrapper, never bound from configuration.</summary>
     public bool Unreadable { get; private set; }
