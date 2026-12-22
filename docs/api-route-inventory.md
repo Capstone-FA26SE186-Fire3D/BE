@@ -1,6 +1,6 @@
 # Route inventory generated from OpenAPI
 
-319 HTTP operations in the captured source artifact. Metadata inventory only; source/test/deployment acceptance is tracked separately in [the implementation checklist](api-implementation-checklist.md). Regenerate with scripts/generate-api-inventory.ps1 after contract changes.
+320 HTTP operations in the captured source artifact. Metadata inventory only; source/test/deployment acceptance is tracked separately in [the implementation checklist](api-implementation-checklist.md). Regenerate with scripts/generate-api-inventory.ps1 after contract changes.
 
 | Method | Endpoint | Authentication metadata | Required headers | Declared responses |
 |---|---|---|---|---|
@@ -286,13 +286,14 @@
 | GET | /api/scenarios/{scenarioId} | Bearer | None | 200, 400, 403, 404 |
 | POST | /api/scenarios/{scenarioId}/draft | Bearer | Idempotency-Key | 201, 400, 404 |
 | GET | /api/scenarios/{scenarioId}/drafts | Bearer | None | 200, 400, 403, 404 |
-| GET | /api/scenarios/{scenarioId}/playtest-availability | Bearer | None | 200, 401, 403, 404 |
+| GET | /api/scenarios/{scenarioId}/playtest-availability | Bearer | None | 200, 400, 401, 403, 404 |
 | GET | /api/scenarios/{scenarioId}/playtests | Bearer | None | 200, 400, 401, 403, 404 |
 | POST | /api/scenarios/{scenarioId}/playtests | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409, 503 |
 | GET | /api/scenarios/{scenarioId}/versions | Bearer | None | 200, 400, 403, 404 |
 | POST | /api/scenario-versions/{id}/package-builds | Bearer | Idempotency-Key | 202, 400, 409 |
 | POST | /api/scenario-versions/{id}/submit | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409 |
 | GET | /api/scenario-versions/{versionId} | Bearer | None | 200, 400, 403, 404 |
+| GET | /api/scenario-versions/{versionId}/floor-map | Bearer | None | 200, 401, 403, 404, 409, 503 |
 | GET | /api/scenario-versions/{versionId}/readiness | Bearer | None | 200, 401, 403, 404 |
 | GET | /api/scenario-versions/{versionId}/review | Bearer | None | 200, 401, 403, 404 |
 | GET | /api/support/tickets | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |

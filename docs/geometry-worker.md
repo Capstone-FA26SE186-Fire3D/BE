@@ -132,3 +132,7 @@ without stored checksums every pulled Complete answers `GEOMETRY_STORAGE_MISMATC
 Decisions: the storage check applies to pulled attempts only, so the existing push worker contract (own uploads, 60 s lease) is
 unchanged; the pull worker shares `MachineKey` with the package worker; output paths are not restricted to fixed names (any safe
 relative path under the attempt prefix).
+
+## Optional 2D floor map (BE#259, Unity#180)
+
+The worker may register one more output in the same attempt: `artifactType: "floor_map"`, `schemaVersion: "fet3d.floormap/1"`, the file `floor_map.json` under the attempt prefix (at most 96 MiB, listed in `upload-urls` like the other files) and `metadata` = the header in [`contracts/ifc/v1/floor-map.schema.json`](../contracts/ifc/v1/floor-map.schema.json) (`revisionId` and `geometryAttemptId` of the lease, `sourceSha256` = the IFC `inputs[0].sha256`, `glbSha256` = the `preview_glb` hash, metres, Y up, bounds, floors). Send it only when the export succeeded, with `outcome: "Passed"` and no Error/Critical issue: a Failed output fails the whole Geometry run, so the API refuses such a map with `422 FLOOR_MAP_OUTCOME_INVALID` (header problems: `422 FLOOR_MAP_INVALID`) and the worker completes without it. Without a map nothing else changes; the organization then sees `FLOOR_MAP_NOT_AVAILABLE` for 2D only. Read side: [organization-2d-map-and-release-trial.md](organization-2d-map-and-release-trial.md).

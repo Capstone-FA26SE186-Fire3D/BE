@@ -64,3 +64,7 @@ Completeness (Spawn/Goal present, `timeLimitSeconds`, `runtimeVersion`, objectiv
 **QA history.** `GET /api/revisions/{id}/validation-runs?jobId=&page=&pageSize=` lists every validation run of the revision, newest first: `id`, `processingJobId`, `jobKind`, `processingAttemptId`, `attemptStatus`, `artifactId`, `scenarioVersionId`, `scope`, `validatorVersion`, `outcome`, `isCurrent`, timestamps. `isCurrent` is true only for the accepted current attempt of a Succeeded job. Historical runs are for reading only; `GET /api/validation-runs/{id}`, `/processing-jobs/{id}/qa`, confirm-for-training, release and publish still use the current accepted attempt.
 
 **Aggregated status.** `GET /api/revisions/{id}/readiness` (see [scenario readiness](scenario-readiness.md#resume-after-reload-53)) returns, in one request, the geometry job, its QA outcome, issue counts by severity, blockers, confirmations and `latestJobs` (newest job of each kind with its status). A Succeeded job is not a QA pass: read `outcome`, `blockerCount` and `missing`.
+
+## Trying a saved version (BE#259)
+
+Two optional checks of a saved version, independent of each other and of release: the 2D floor map (`GET /api/scenario-versions/{id}/floor-map`, no build needed) and the 3D trial on the version's QA-passed ReleasePackage (`packageSource: "ReleasePackage"` on playtest prepare). Neither creates a package job. See [organization-2d-map-and-release-trial.md](organization-2d-map-and-release-trial.md).
