@@ -136,3 +136,30 @@ relative path under the attempt prefix).
 ## Optional 2D map (BE#259, Unity#180, FE#325)
 
 The worker may register one more output in the same attempt: `artifactType: "floor_map"`, `schemaVersion: "fet3d.map2d/1"`, the file `floor_map.json` under the attempt prefix (the fet3d.map2d/1 JSON the Web worker parses, at most 96 MiB, listed in `upload-urls` like the other files) and `metadata` = the header in [`contracts/ifc/v1/map2d.schema.json`](../contracts/ifc/v1/map2d.schema.json) (`schema`, `revisionId` and `geometryAttemptId` of the lease, `sourceSha256` = the IFC `inputs[0].sha256`, `glbSha256` = the `preview_glb` hash, `units: "m"`, `axis: "Y-up"`, `coordinateTransform`, 1–128 floors with id and elevation; the same values as in the file). Send it only when the export succeeded, with `outcome: "Passed"` and no Error/Critical issue: a Failed output fails the whole Geometry run, so the API refuses such a map with `422 FLOOR_MAP_OUTCOME_INVALID` (header problems: `422 FLOOR_MAP_INVALID`) and the worker completes without it. Without a map nothing else changes; the organization then sees `FLOOR_MAP_NOT_AVAILABLE` for 2D only. Read side: [organization-2d-map-and-release-trial.md](organization-2d-map-and-release-trial.md).
+
+## Bản đồ 2D cho Organization
+
+Sau migration `20261223130000_GeometryMapPreview`, bật `ProcessingWorker__GeometryPullEnabled` và `ProcessingWorker__GeometryMap2dEnabled` trên môi trường test. Kiểm tra `/health/worker` bằng thông tin xác thực của Worker. Khi bật cấu hình, BE thêm `map2dSchema: fet3d.map2d/1` vào phản hồi nhận job.
+
+Worker đăng ký GLB và metadata qua `/outputs`, xin URL PUT cho `map2d.json` qua `/upload-urls`, rồi gọi `POST /internal/processing/jobs/{jobId}/map-preview`. Body gồm `attemptId`, `leaseToken`, `revisionId`, `geometryArtifactId`, `schemaVersion`, `sourceSha256`, `objectKey`, `sha256Hash` và `sizeBytes`. BE kiểm tra lease, nguồn IFC, GLB, đường dẫn, kích thước, checksum và JSON. Gửi lại cùng dữ liệu trả cùng ID. Nhận `ATTEMPT_STALE` thì Worker bỏ kết quả cũ.
+
+BE lưu bản đồ vào `geometry_preview_maps`. Worker gọi `/complete` với `outputHash` của GLB và metadata chính. FE chỉ đọc bản đồ từ kết quả Geometry đã được chấp nhận. Xử lý lại công trình cũ có thể đổi GLB. Sau khi có kết quả mới, lưu phiên bản kịch bản trên GLB mới để thử 2D.
+
+### Kiểm thử Worker thật trên máy phát triển
+
+Dùng PostgreSQL test và S3Mock trên loopback. Có thể sinh IFC tổng hợp bằng hàm `build` trong `Tools/GeometryWorker/tests/fixture.py` của Unity #180.
+
+| Biến | Giá trị |
+|---|---|
+| `FIRE3D_TEST_ADMIN_CONNECTION` | Kết nối PostgreSQL test có quyền tạo database |
+| `FIRE3D_TEST_RUNTIME_LOGIN` | `1` |
+| `FIRE3D_MAP_SMOKE_WORKER` | Đường dẫn tuyệt đối tới `Fire3DGeometryWorker.ps1` |
+| `FIRE3D_MAP_SMOKE_PYTHON` | Python Windows có các thư viện Geometry Worker |
+| `FIRE3D_MAP_SMOKE_IFC` | Đường dẫn IFC cần thử |
+| `FIRE3D_MAP_SMOKE_S3` | URL kho S3Mock trên loopback |
+
+```powershell
+dotnet test Fire3D/Fire3D.AuthTests --filter FullyQualifiedName~Geometry_worker_main_exports
+```
+
+Test chạy script Worker nguyên bản qua API Kestrel, kiểm tra file trong kho và yêu cầu ticket cho phiên bản đã lưu. Nếu S3Mock không trả checksum ở phản hồi HEAD, bộ test tính checksum bằng cách đọc file đã upload. BE khi triển khai kiểm tra checksum do kho lưu trữ cung cấp. Xem thêm [luồng render 2D](Giai-thich-render-game-2D-tu-BE.md).

@@ -15,33 +15,17 @@ QA, content review (thẩm định), release Build/Publish and learner rules are
 
 The contract is the one FE#325 (FE#324, merged on FE `develop`) already calls: `src/features/scenarios/web-preview/load.ts` and `map.worker.ts`.
 
-### Where the map comes from (Unity#180 contract)
+### Where the map comes from
 
-- The Geometry worker (once per IFC revision) adds an **optional** output in the same attempt as `preview_glb`:
-  `artifactType: "floor_map"`, `schemaVersion: "fet3d.map2d/1"`, `objectKey: <outputPrefix>floor_map.json`, `sha256Hash`, `sizeBytes` (at most 96 MiB), `outcome: "Passed"`, `issues: []`, and `metadata` = the header in [`contracts/ifc/v1/map2d.schema.json`](../contracts/ifc/v1/map2d.schema.json):
+Unity #180 exports `map2d.json` from the GLB and matching metadata. The BE receives it through `POST /internal/processing/jobs/{jobId}/map-preview` and stages it outside the primary Geometry outputs. See the [worker contract and smoke test](geometry-worker.md#bản-đồ-2d-cho-organization).
 
-  ```json
-  {
-    "schema": "fet3d.map2d/1",
-    "revisionId": "<lease revisionId>",
-    "geometryAttemptId": "<lease attemptId>",
-    "sourceSha256": "<inputs[0].sha256 of the lease (IFC)>",
-    "glbSha256": "<sha256Hash of preview_glb of this attempt>",
-    "units": "m", "axis": "Y-up",
-    "coordinateTransform": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
-    "floors": [ { "id": "L1", "elevation": 0 }, { "id": "L2", "elevation": 3.5 } ],
-    "generator": { "name": "GeometryWorker", "version": "1.0.0" }
-  }
-  ```
-
-- The file itself is the fet3d.map2d/1 JSON the Web worker parses: `schema`, `revisionId`, `sourceSha256`, `units`, `axis`, `coordinateTransform` (the same values as the header), `floors[{id, elevation, transform, walkable, obstacles, doors}]` (polygons with `ifcGlobalId`, `outer`, `holes`), `stairs[{ifcGlobalId, from, to}]`, `issues[]`. Example: FE `tests/fixtures/ifc/map2d-three-floors.json`. The backend does not parse the body; it checks the header, the stored size and the SHA-256.
-- **Isolation:** one Failed output or Error/Critical issue fails the whole Geometry run, so a map that could not be exported is **omitted**, never registered as Failed. The output route answers `422 FLOOR_MAP_OUTCOME_INVALID` for such a map and `422 FLOOR_MAP_INVALID` (errors per `output.metadata.*` field) for a bad header, wrong schema or a file over 96 MiB. A worker that never sends a map keeps working: GLB, metadata and Android builds are unaffected.
+The backend validates the file size, stored and streamed SHA-256, schema, revision, IFC source, coordinate metadata and floor headers. The database binds the map to the same pulled attempt and its registered GLB. The FE loads the original file, checks its bytes and interprets the polygons and staircase links.
 
 ### Read checks (every call)
 
 1. Live session, `OrganizationUser` (PlatformAdmin, Trainee, FireSafetyExpert: 403), user active, the Building and organization of the version active and the user's organization (otherwise 404). Any OrganizationUser of that organization may read it (not owner-scoped).
 2. The version is saved (immutable `state_snapshot`).
-3. The map is the `floor_map` of the revision's **accepted Geometry attempt**; a newer accepted attempt without a map means no map (the older map is never served).
+3. The map comes from `geometry_preview_maps` for the revision's **accepted Geometry attempt**, with support for an existing legacy `floor_map` of that attempt; a newer accepted attempt without a map means no map (the older map is never served).
 4. The saved version must pin that attempt's GLB: `stateSnapshot.geometry.artifactId` and `sha256Hash` equal the attempt's `preview_glb`. A legacy snapshot without geometry, or a version saved on an older Geometry result, gets `FLOOR_MAP_NOT_AVAILABLE` (`errors.geometry`): save a new version.
 5. Header against the database: `schema`, `revisionId`, `geometryAttemptId`, `sourceSha256` (IFC source of that Geometry job), `glbSha256`, size 1 byte–96 MiB, 1–128 floors, then the full header rules (units, axis, 16-number `coordinateTransform`, unique floor ids, finite elevations).
 6. Storage HEAD: the stored size and S3 SHA-256 checksum must equal the registered ones (an object without checksum is refused). Then a GET URL valid **5 minutes** is signed. No cookies or bearer token are needed for the URL; do not log or persist it.
@@ -191,4 +175,4 @@ The launch grant also carries the claim `package_source`. Before Unity confirms 
 | HTTP 401/403/404/200, no-store, no storage key in the body, 0 jobs | `Web_preview_HTTP_route_checks_role_and_returns_the_FE_ticket` |
 | Worker output: failed map refused, schema/size/header rules and the 128-floor boundary | `Floor_map_worker_output_must_pass_and_satisfy_the_map2d_header_contract` |
 
-Not verified here: a real Unity#180 worker, S3, the Web worker/canvas and an Android device (C01, C08, C10 of the FE plan's matrix).
+See the Geometry Worker smoke test for the Unity #180 integration. Browser and Android checks use the FE and Mobile test environments.

@@ -125,12 +125,12 @@ public sealed partial class AuthIntegrationTests
         });
     }
 
-    private WebApplicationFactory<Program> GeometryWorkerHost(string worker, string key, bool pull, IPackageStorage storage) => factory!.WithWebHostBuilder(web => web
+    private WebApplicationFactory<Program> GeometryWorkerHost(string worker, string key, bool pull, IPackageStorage storage, bool map2d = false, string toolchain = "fake-ifc-v1") => factory!.WithWebHostBuilder(web => web
         .ConfigureAppConfiguration((_, b) => b.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:ProcessingExecutor"] = worker }))
         .ConfigureServices(services =>
         {
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:ProcessingExecutor"] = worker }).Build();
-            services.PostConfigure<ProcessingWorkerOptions>(o => { o.WorkerApiEnabled = true; o.MachineKey = key; o.AllowedToolchains = ["fake-ifc-v1"]; o.GeometryPullEnabled = pull; o.GeometryLeaseSeconds = 600; });
+            services.PostConfigure<ProcessingWorkerOptions>(o => { o.WorkerApiEnabled = true; o.MachineKey = key; o.AllowedToolchains = [toolchain]; o.GeometryPullEnabled = pull; o.GeometryMap2dEnabled = map2d; o.GeometryLeaseSeconds = 600; });
             services.RemoveAll<IProcessingWorkerGate>();
             services.AddScoped<IProcessingWorkerGate>(p => new ProcessingRuntimeStore(p.GetRequiredService<Fire3D.Infrastructure.Persistence.Fire3DDbContext>(), config));
             services.RemoveAll<IPackageStorage>();
@@ -193,7 +193,12 @@ public sealed partial class AuthIntegrationTests
 
     // The whole pulled Geometry loop over HTTP: signed source, re-signed inputs, upload URLs, long renew, storage check before Complete.
     [PostgresFact]
-    public async Task Geometry_pull_over_http_signs_the_source_and_checks_storage_before_complete()
+    public Task Geometry_pull_over_http_signs_the_source_and_checks_storage_before_complete() => RunGeometryHttp(false);
+
+    [PostgresFact]
+    public Task Geometry_pull_over_http_stages_map2d_without_changing_completion() => RunGeometryHttp(true);
+
+    private async Task RunGeometryHttp(bool map2d)
     {
         var revision = await SeedVerifiedIfcRevision();
         await WithProcessingRuntime(async (api, worker) =>
@@ -204,15 +209,16 @@ public sealed partial class AuthIntegrationTests
             await using var db = BuildingContext(api);
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:ProcessingExecutor"] = worker }).Build();
             var job = (await new ProcessingRuntimeStore(db, config).RequestAsync(adminId, revision, "geometry-http", default)).Value;
-            using var host = GeometryWorkerHost(worker, key, pull: true, storage);
+            using var host = GeometryWorkerHost(worker, key, pull: true, storage, map2d);
             using var http = host.CreateClient();
             http.DefaultRequestHeaders.Add("X-Worker-Key", key);
 
             var leased = await http.PostAsJsonAsync("/internal/processing/geometry-jobs/lease", new { toolchainVersion = "fake-ifc-v1" });
             Assert.Equal(HttpStatusCode.OK, leased.StatusCode);
             var lease = await leased.Content.ReadFromJsonAsync<JsonElement>();
+            if (map2d) Assert.Equal("fet3d.map2d/1", lease.GetProperty("map2dSchema").GetString());
             Assert.Equal(["jobId", "kind", "attemptId", "leaseToken", "leaseUntil", "receiptId", "revisionId", "outputPrefix", "inputHash", "replayed", "inputs"],
-                lease.EnumerateObject().Select(x => x.Name));
+                lease.EnumerateObject().Where(x => !map2d || x.Name != "map2dSchema").Select(x => x.Name));
             Assert.Equal(job, lease.GetProperty("jobId").GetGuid());
             Assert.Equal("Geometry", lease.GetProperty("kind").GetString());
             Assert.Equal(revision, lease.GetProperty("revisionId").GetGuid());
@@ -248,7 +254,7 @@ public sealed partial class AuthIntegrationTests
             var renewed = await (await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/renew", new { attemptId = attempt, leaseToken = token })).Content.ReadFromJsonAsync<JsonElement>();
             Assert.True(renewed.GetProperty("leaseUntil").GetDateTimeOffset() > DateTimeOffset.UtcNow.AddSeconds(500));
 
-            async Task<string> Register(string type, string path, byte[] bytes, string schema, object metadata)
+            async Task<JsonElement> Register(string type, string path, byte[] bytes, string schema, object metadata)
             {
                 var response = await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/outputs", new
                 {
@@ -256,10 +262,68 @@ public sealed partial class AuthIntegrationTests
                     output = new { artifactType = type, objectKey = prefix + path, sha256Hash = H(bytes), sizeBytes = (long)bytes.Length, schemaVersion = schema, metadata, validatorVersion = "fake-ifc-v1", outcome = "Passed", issues = Array.Empty<object>() }
                 });
                 Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-                return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("outputHash").GetString()!;
+                return await response.Content.ReadFromJsonAsync<JsonElement>();
             }
-            await Register("preview_glb", "building.glb", glb, "fet3d.editor/1", new { });
-            var outputHash = await Register("building_metadata", "building_metadata.json", building, "fet3d.building/1", new { schemaVersion = "fet3d.building/1", spaces = Array.Empty<object>() });
+            var geometryOutput = await Register("preview_glb", "building.glb", glb, "fet3d.editor/1", new { });
+            var geometryArtifactId = geometryOutput.GetProperty("artifactId").GetGuid();
+            var outputHash = (await Register("building_metadata", "building_metadata.json", building, "fet3d.building/1",
+                new { schemaVersion = "fet3d.building/1", spaces = Array.Empty<object>() })).GetProperty("outputHash").GetString();
+
+            var mapEndpoint = $"/internal/processing/jobs/{job}/map-preview";
+            var mapKey = prefix + "map2d.json";
+            var matrix = new[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+            var mapBytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schema = "fet3d.map2d/1", revisionId = revision, sourceSha256 = IfcHash,
+                units = "m", axis = "Y-up", coordinateTransform = matrix,
+                floors = new[] { new { id = "L1", elevation = 0, transform = matrix,
+                    walkable = Array.Empty<object>(), obstacles = Array.Empty<object>(), doors = Array.Empty<object>() } },
+                stairs = Array.Empty<object>(), issues = Array.Empty<object>()
+            });
+            var map = new { attemptId = attempt, leaseToken = token, revisionId = revision, geometryArtifactId,
+                schemaVersion = "fet3d.map2d/1", sourceSha256 = IfcHash, objectKey = mapKey,
+                sha256Hash = H(mapBytes), sizeBytes = (long)mapBytes.Length };
+            if (map2d)
+            {
+                var uploadMap = await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/upload-urls", new
+                {
+                    attemptId = attempt, leaseToken = token,
+                    files = new[] { new { path = "map2d.json", sha256 = H(mapBytes), sizeBytes = (long)mapBytes.Length } }
+                });
+                Assert.True(uploadMap.IsSuccessStatusCode, await uploadMap.Content.ReadAsStringAsync());
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, (await http.PostAsJsonAsync(mapEndpoint, map)).StatusCode);
+                storage.Objects[mapKey] = mapBytes;
+                Assert.Equal(HttpStatusCode.UnprocessableEntity,
+                    (await http.PostAsJsonAsync(mapEndpoint, map with { sizeBytes = 96L * 1024 * 1024 + 1 })).StatusCode);
+                var staleMap = await http.PostAsJsonAsync(mapEndpoint, map with { leaseToken = Guid.NewGuid() });
+                Assert.Equal(HttpStatusCode.Conflict, staleMap.StatusCode);
+                Assert.Contains("ATTEMPT_STALE", await staleMap.Content.ReadAsStringAsync());
+                Assert.Equal(HttpStatusCode.UnprocessableEntity,
+                    (await http.PostAsJsonAsync(mapEndpoint, map with { geometryArtifactId = Guid.NewGuid() })).StatusCode);
+                Assert.Equal(HttpStatusCode.UnprocessableEntity,
+                    (await http.PostAsJsonAsync(mapEndpoint, map with { sha256Hash = new string('0', 64) })).StatusCode);
+                Assert.Equal(HttpStatusCode.UnprocessableEntity,
+                    (await http.PostAsJsonAsync(mapEndpoint, map with { revisionId = Guid.NewGuid() })).StatusCode);
+                var first = await http.PostAsJsonAsync(mapEndpoint, map);
+                Assert.True(first.IsSuccessStatusCode, await first.Content.ReadAsStringAsync());
+                var replay = await http.PostAsJsonAsync(mapEndpoint, map);
+                Assert.True(replay.IsSuccessStatusCode, await replay.Content.ReadAsStringAsync());
+                Assert.Equal(await first.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
+                var replacement = mapBytes.Concat(" "u8.ToArray()).ToArray();
+                storage.Objects[mapKey] = replacement;
+                var conflict = await http.PostAsJsonAsync(mapEndpoint,
+                    map with { sha256Hash = H(replacement), sizeBytes = replacement.LongLength });
+                Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+                Assert.Contains("OUTPUT_CONFLICT", await conflict.Content.ReadAsStringAsync());
+                Assert.Equal(1L, await ScalarAsync($"SELECT count(*) FROM geometry_preview_maps WHERE attempt_id='{attempt}'"));
+                Assert.Equal(2L, await ScalarAsync($"SELECT count(*) FROM processing_candidate_outputs WHERE attempt_id='{attempt}'"));
+                Assert.Equal(false, await ScalarAsync($"SELECT has_table_privilege('fet3d_processing_executor','geometry_preview_maps','INSERT')"));
+            }
+            else
+            {
+                var disabled = await http.PostAsJsonAsync(mapEndpoint, map);
+                Assert.Contains("FLOOR_MAP_DISABLED", await disabled.Content.ReadAsStringAsync());
+            }
 
             // Nothing uploaded yet: Complete is refused and the attempt stays Running.
             var complete = new { attemptId = attempt, leaseToken = token, outputHash };
@@ -274,10 +338,19 @@ public sealed partial class AuthIntegrationTests
             Assert.Contains("GEOMETRY_STORAGE_UNAVAILABLE", await down.Content.ReadAsStringAsync());
             Assert.Equal("Running", await ScalarAsync($"SELECT status FROM processing_jobs WHERE id='{job}'"));
             storage.Fail = false;
+            // Loss of the optional map after registration must not make primary Geometry fail.
+            storage.Objects.Remove(mapKey);
             var done = await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/complete", complete);
             Assert.True(done.IsSuccessStatusCode, await done.Content.ReadAsStringAsync());
             Assert.Equal("Succeeded", await ScalarAsync($"SELECT status FROM processing_jobs WHERE id='{job}'"));
             Assert.Equal(2L, await ScalarAsync($"SELECT count(*) FROM revision_artifacts WHERE job_id='{job}' AND attempt_id='{attempt}'"));
+            if (map2d)
+            {
+                storage.Objects[mapKey] = mapBytes;
+                var replayAfterComplete = await http.PostAsJsonAsync(mapEndpoint, map);
+                Assert.True(replayAfterComplete.IsSuccessStatusCode, await replayAfterComplete.Content.ReadAsStringAsync());
+                await AssertGeometryMapTicket(revision, job, storage, mapBytes);
+            }
             // Audit fix: the finished attempt keeps its token for a Complete replay, but gets no more upload or input URLs.
             Assert.True((await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/complete", complete)).IsSuccessStatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await http.PostAsJsonAsync($"/internal/processing/jobs/{job}/upload-urls", new

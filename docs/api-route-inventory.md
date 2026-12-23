@@ -322,5 +322,6 @@
 | POST | /internal/processing/jobs/{jobId}/inputs | ProcessingWorker | None | 200 |
 | POST | /internal/processing/jobs/{jobId}/outputs | ProcessingWorker | None | 200 |
 | POST | /internal/processing/jobs/{jobId}/renew | ProcessingWorker | None | 200 |
+| POST | /internal/processing/jobs/{jobId}/map-preview | ProcessingWorker | None | 200, 400, 401, 409, 422, 503 |
 | POST | /internal/processing/jobs/{jobId}/upload-urls | ProcessingWorker | None | 200 |
 | POST | /internal/processing/package-jobs/lease | ProcessingWorker | None | 200 |

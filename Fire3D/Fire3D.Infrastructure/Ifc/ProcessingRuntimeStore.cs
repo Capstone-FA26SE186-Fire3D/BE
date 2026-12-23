@@ -45,8 +45,12 @@ public sealed class ProcessingRuntimeStore(Fire3DDbContext db, IConfiguration co
     // Separate restricted executor: API identity cannot execute the worker gate or directly write provenance.
     public Task<AuthResult<JsonElement>> ExecuteAsync(string action,Guid job,JsonElement input,CancellationToken ct)=>ExecutorAsync(async connection=>
     {
-        await using var cmd=new NpgsqlCommand("SELECT processing_worker_gate(@action,@job,@input)::text",connection);
-        cmd.Parameters.AddWithValue("action",action);cmd.Parameters.AddWithValue("job",job);cmd.Parameters.AddWithValue("input",NpgsqlDbType.Jsonb,input.GetRawText());
+        var sql = action == "MapPreview"
+            ? "SELECT processing_geometry_map_gate(@job,@input)::text"
+            : "SELECT processing_worker_gate(@action,@job,@input)::text";
+        await using var cmd=new NpgsqlCommand(sql,connection);
+        if (action != "MapPreview") cmd.Parameters.AddWithValue("action",action);
+        cmd.Parameters.AddWithValue("job",job);cmd.Parameters.AddWithValue("input",NpgsqlDbType.Jsonb,input.GetRawText());
         var value=Parse(await cmd.ExecuteScalarAsync(ct));
         if(Error(value) is { } error) return new AuthResult<JsonElement>(default,error);
         if(action=="Claim")value=await WithContextAsync(connection,value,ct);

@@ -59,7 +59,7 @@ public sealed class PackageWorkerController(IProcessingWorkerGate gate, IPackage
         if (input.ValueKind != JsonValueKind.Object || !input.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array
             || files.GetArrayLength() is 0 or > PackageManifest.MaxFiles + 1)
             return Fail(400, "VALIDATION_ERROR", "List 1-2001 files.", new() { ["files"] = [$"List 1-{PackageManifest.MaxFiles + 1} files."] });
-        var requested = new List<(string Path, string Sha)>();
+        var requested = new List<(string Path, string Sha, long Bytes)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var index = 0;
         foreach (var file in files.EnumerateArray())
@@ -69,15 +69,26 @@ public sealed class PackageWorkerController(IProcessingWorkerGate gate, IPackage
             var sha = file.ValueKind == JsonValueKind.Object ? Text(file, "sha256", 64) : null;
             if (!PackageManifest.IsValidPath(path) || !seen.Add(path!)) errors[at + ".path"] = ["Use a unique relative path (letters, digits, '.', '_', '-', '/'; no '..')."];
             if (!PackageManifest.IsValidHash(sha)) errors[at + ".sha256"] = ["Use the lowercase hex SHA-256 of the file."];
-            if (!file.TryGetProperty("sizeBytes", out var size) || !size.TryGetInt64(out var bytes) || bytes <= 0 || bytes > PackageManifest.MaxFileBytes)
+            long bytes = 0;
+            if (file.ValueKind != JsonValueKind.Object || !file.TryGetProperty("sizeBytes", out var size)
+                || size.ValueKind != JsonValueKind.Number || !size.TryGetInt64(out bytes) || bytes <= 0 || bytes > PackageManifest.MaxFileBytes)
                 errors[at + ".sizeBytes"] = ["Use the file size in bytes (positive, single upload)."];
-            if (path is not null && sha is not null) requested.Add((path, sha));
+            if (path is not null && sha is not null) requested.Add((path, sha, bytes));
         }
         if (errors.Count > 0) return Fail(400, "VALIDATION_ERROR", "Upload request validation failed.", errors);
         if (await LiveContextAsync(jobId, input, ct) is not { } context) return Stale();
         var prefix = context.GetProperty("outputPrefix").GetString()!;
+        if (context.GetProperty("kind").GetString() == "Geometry"
+            && requested.Any(file => file.Path == GeometryMapPreviewController.FileName))
+        {
+            if (!options.Value.GeometryMap2dEnabled || !context.GetProperty("pulled").GetBoolean())
+                return Fail(409, "FLOOR_MAP_DISABLED", "Geometry map export is disabled.");
+            if (requested.Any(file => file.Path == GeometryMapPreviewController.FileName
+                && file.Bytes > Fire3D.Application.Scenarios.FloorMapContract.MaxBytes))
+                return Fail(422, "FLOOR_MAP_INVALID", "The map may be at most 96 MiB.");
+        }
         var signed = new List<object>();
-        foreach (var (path, sha) in requested)
+        foreach (var (path, sha, _) in requested)
         {
             var upload = await storage.SignPutAsync(prefix + path, sha, UploadLifetime, ct);
             signed.Add(new { path, url = upload.Url, headers = upload.Headers, expiresAt = upload.ExpiresAt });

@@ -336,5 +336,12 @@ internal sealed class FakePackageStorage : IPackageStorage
         if (Fail) throw new HttpRequestException("storage down");
         return Task.FromResult<(long, string?)?>(Objects.TryGetValue(key, out var bytes) ? (bytes.Length, WithoutChecksum.Contains(key) ? null : Convert.ToHexStringLower(SHA256.HashData(bytes))) : null);
     }
+    public async Task<T?> ReadStreamAsync<T>(string key, long sizeBytes, Func<Stream, CancellationToken, Task<T>> read, CancellationToken ct)
+        where T : class
+    {
+        if (await ReadAsync(key, sizeBytes, ct) is not { } bytes || bytes.Length != sizeBytes) return null;
+        using var stream = new MemoryStream(bytes, writable: false);
+        return await read(stream, ct);
+    }
     public Task<byte[]?> ReadAsync(string key, long maxBytes, CancellationToken ct) => Task.FromResult(Objects.TryGetValue(key, out var bytes) && bytes.Length <= maxBytes ? bytes : null);
 }
