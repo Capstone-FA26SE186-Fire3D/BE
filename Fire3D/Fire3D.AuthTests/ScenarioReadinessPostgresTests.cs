@@ -16,7 +16,7 @@ public sealed partial class AuthIntegrationTests
         {
             var result=await client.PostAsJsonAsync(path,new{});Assert.Equal(HttpStatusCode.Unauthorized,result.StatusCode);
         }
-    }    private async Task<(Guid Owner,Guid Revision,Guid Version,Guid Run,Guid Artifact)> SeedReadyPackage(string kind="ReleasePackage",bool blocker=false,string minRuntimeVersion="1.0.0",string[]? requiredCapabilities=null,string manifestProtocolVersion="1",System.Text.Json.Nodes.JsonObject? rubric=null)
+    }    private async Task<(Guid Owner,Guid Revision,Guid Version,Guid Run,Guid Artifact)> SeedReadyPackage(string kind="ReleasePackage",bool blocker=false,string minRuntimeVersion="1.0.0",string[]? requiredCapabilities=null,string manifestProtocolVersion="1",System.Text.Json.Nodes.JsonObject? rubric=null,string buildTarget="Windows")
     {
         var revision=await SeedVerifiedIfcRevision();var building=(Guid)(await ScalarAsync($"SELECT building_id FROM revisions WHERE id='{revision}'"))!;var org=(Guid)(await ScalarAsync($"SELECT organization_id FROM revisions WHERE id='{revision}'"))!;var owner=Guid.NewGuid();
         await ExecuteAsync($"INSERT INTO users(password_hash,id,organization_id,email,full_name,role,is_active,email_verified_at,created_at,updated_at) VALUES('fixture-hash','{owner}','{org}','owner-{owner:N}@example.test','Owner','OrganizationUser',true,now(),now(),now())");
@@ -26,7 +26,7 @@ public sealed partial class AuthIntegrationTests
         var xmin=Convert.ToUInt32(await ScalarAsync($"SELECT xmin::text::bigint FROM scenario_drafts WHERE id='{draft}'"));
         var updated=await authoring.UpdateScenarioDraftAsync(owner,draft,xmin,rubric is null?ValidAuthoringState():ValidAuthoringState() with{Rubric=rubric},org,default);Assert.True(updated.IsSuccess,updated.Error?.Code);
         var snapshot=await authoring.SnapshotScenarioDraftAsync(owner,draft,org,default,"ready-snapshot",updated.Value);Assert.True(snapshot.IsSuccess,snapshot.Error?.Code);var version=snapshot.Value;
-        var build=await authoring.BuildAsync(owner,version,new(kind,"Windows"),"ready-build",default);Assert.True(build.IsSuccess,build.Error?.Code);var job=build.Value;Guid run=default,artifact=default;
+        var build=await authoring.BuildAsync(owner,version,new(kind,buildTarget),"ready-build",default);Assert.True(build.IsSuccess,build.Error?.Code);var job=build.Value;Guid run=default,artifact=default;
         await WithProcessingRuntime(async(api,worker)=>
         {
             await using var db=BuildingContext(api);var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{["ConnectionStrings:ProcessingExecutor"]=worker}).Build();var store=new Fire3D.Infrastructure.Ifc.ProcessingRuntimeStore(db,config);
@@ -36,7 +36,7 @@ public sealed partial class AuthIntegrationTests
             foreach(var type in new[]{"unity_package","manifest"})
             {
                 var issues=blocker?new object[]{new{severity="Critical",code="BLOCKER",message="Fixture blocker",details=new{}}}:Array.Empty<object>();
-                var output=new{artifactType=type,objectKey=claim.Value.GetProperty("outputPrefix").GetString()+type,sha256Hash=IfcHash,sizeBytes=100L,schemaVersion="1",metadata=new{buildTarget="Windows",minRuntimeVersion,protocolVersion=type=="manifest"?manifestProtocolVersion:"1",manifestSchemaVersion="1",requiredCapabilities=requiredCapabilities??Array.Empty<string>()},validatorVersion="fake-validator-v1",outcome="Passed",issues};
+                var output=new{artifactType=type,objectKey=claim.Value.GetProperty("outputPrefix").GetString()+type,sha256Hash=IfcHash,sizeBytes=100L,schemaVersion="1",metadata=new{buildTarget,minRuntimeVersion,protocolVersion=type=="manifest"?manifestProtocolVersion:"1",manifestSchemaVersion="1",requiredCapabilities=requiredCapabilities??Array.Empty<string>()},validatorVersion="fake-validator-v1",outcome="Passed",issues};
                 var registered=await store.ExecuteAsync("Output",job,WorkerInput(new{attemptId=attempt,leaseToken=lease,output}),default);Assert.True(registered.IsSuccess,registered.Error?.Code);outputHash=registered.Value.GetProperty("outputHash").GetString();if(type=="unity_package")artifact=registered.Value.GetProperty("artifactId").GetGuid();
             }
             var completed=await store.ExecuteAsync("Complete",job,WorkerInput(new{attemptId=attempt,leaseToken=lease,outputHash}),default);Assert.True(completed.IsSuccess,completed.Error?.Code);run=completed.Value.GetProperty("validationRunId").GetGuid();

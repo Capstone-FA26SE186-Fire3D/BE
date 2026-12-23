@@ -2,7 +2,7 @@ using Fire3D.Application.Authentication;
 using MediatR;
 namespace Fire3D.Application.Scenarios.Commands.PreparePlaytestSession;
 /// <summary>
-/// PackageSource (BE#259): PlaytestPackage (default, legacy builds) or ReleasePackage (the QA-passed release build of a saved
+/// PackageSource (BE#259): PlaytestPackage (legacy builds) or ReleasePackage (the QA-passed Android release build of a saved
 /// scenarioVersionId, reused for the organization 3D trial). The server selects the package; no package id is accepted.
 /// PackageHash, when sent, must equal the selected package hash.
 /// </summary>

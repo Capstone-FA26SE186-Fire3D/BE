@@ -72,7 +72,7 @@ public sealed class PlaytestsController(IPlaytestLifecycle playtests) : Controll
 
     /// <summary>Reissues the five-minute launch grant before the runtime confirms launch; increments generation and fences older grants.</summary>
     /// <remarks>Only the launching session, only in Launching. Rechecks live session, accepted package, runtime compatibility and the
-    /// entitlement used at start; never consumes another Trial unit.</remarks>
+    /// entitlement used at start, keeps the pinned package source and consumes no additional Trial unit.</remarks>
     [HttpPost("{playtestId:guid}/launch-grants")]
     [ProducesResponseType<PlaytestLaunch>(200)]
     [ProducesResponseType<ProblemDetails>(400)]

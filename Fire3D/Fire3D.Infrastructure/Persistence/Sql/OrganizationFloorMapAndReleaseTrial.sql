@@ -2,7 +2,7 @@
 -- ReleasePackage instead of a second PlaytestPackage build.
 -- * playtest_package_pins.package_kind records which build kind a playtest pinned. Existing rows are PlaytestPackage.
 -- * playtest_release_candidate(version): the one ReleasePackage a trial of that saved version may use. A Built or Published release of
---   the version fixes it (release_packages + release_build_provenance); otherwise the newest Succeeded ReleasePackage job of the exact
+--   the version fixes it (release_packages + release_build_provenance); otherwise the newest Succeeded Android ReleasePackage job of the exact
 --   version and revision. It must have passed QA (Passed run, no Error/Critical issue) for the same scenario hash, carry runtime-ready
 --   unity_package and manifest outputs with matching contract fields, and be built after the revision's accepted Geometry attempt.
 --   There is no fallback to an older or other package, and no client-supplied package id is accepted.
@@ -11,6 +11,7 @@
 --   uses ReleasePackage; a draft, or a version with no ReleasePackage build at all, keeps the legacy PlaytestPackage path. Start
 --   rechecks a ReleasePackage pin against the current candidate before any entitlement lock or Trial unit (PLAYTEST_PACKAGE_STALE).
 --   The prepare audit row records the package.
+-- * playtest_runtime_gate: body of TrainingEventAllowList.sql with the pinned packageSource in the reissue response.
 -- * playtest_state: body of PlaytestStateFlags.sql (20261020090000_FixPlaytestStateFlags) plus package.packageSource.
 -- * playtest_read_gate: body of PlaytestReads.sql (20261014131000_AddPlaytestReads); Availability accepts packageSource (same default
 --   as Prepare) and reports the release candidate (releasePackage) with the code Prepare would answer.
@@ -49,12 +50,12 @@ BEGIN
   SELECT * INTO j FROM processing_jobs WHERE id=pa.processing_job_id;
  ELSE
   SELECT * INTO j FROM processing_jobs WHERE scenario_version_id=v.id AND revision_id=v.revision_id AND kind='ReleasePackage' AND status='Succeeded'
-   ORDER BY finished_at DESC NULLS LAST,created_at DESC,id DESC LIMIT 1;
+    AND input_snapshot->>'buildTarget'='Android' ORDER BY finished_at DESC NULLS LAST,created_at DESC,id DESC LIMIT 1;
   SELECT * INTO pa FROM processing_job_attempts WHERE id=j.current_attempt_id;
  END IF;
  IF j.id IS NULL OR pa.id IS NULL THEN RETURN jsonb_build_object('code','PLAYTEST_PACKAGE_REQUIRED','status',409);END IF;
  IF j.kind::text<>'ReleasePackage' OR j.scenario_version_id IS DISTINCT FROM v.id OR j.revision_id IS DISTINCT FROM v.revision_id OR j.status::text<>'Succeeded'
-  OR j.current_attempt_id IS DISTINCT FROM pa.id OR pa.status<>'Succeeded' THEN RETURN jsonb_build_object('code','PLAYTEST_PACKAGE_MISMATCH','status',409);END IF;
+  OR j.current_attempt_id IS DISTINCT FROM pa.id OR pa.status<>'Succeeded' OR j.input_snapshot->>'buildTarget' IS DISTINCT FROM 'Android' THEN RETURN jsonb_build_object('code','PLAYTEST_PACKAGE_MISMATCH','status',409);END IF;
  SELECT * INTO run FROM validation_runs WHERE job_id=j.id AND processing_attempt_id=pa.id ORDER BY created_at DESC,id DESC LIMIT 1;
  IF run.id IS NULL OR run.outcome IS DISTINCT FROM 'Passed' OR EXISTS(SELECT 1 FROM revision_issues WHERE validation_run_id=run.id AND severity IN('Error','Critical'))
   THEN RETURN jsonb_build_object('code','PLAYTEST_PACKAGE_QA_NOT_PASSED','status',409);END IF;
@@ -65,7 +66,7 @@ BEGIN
  IF a.id IS NULL OR m.id IS NULL THEN RETURN jsonb_build_object('code','PLAYTEST_PACKAGE_REQUIRED','status',409);END IF;
  IF (jsonb_typeof(a.metadata->'protocolVersion')='string' AND length(a.metadata->>'protocolVersion') BETWEEN 1 AND 50
   AND jsonb_typeof(a.metadata->'manifestSchemaVersion')='string' AND length(a.metadata->>'manifestSchemaVersion') BETWEEN 1 AND 50
-  AND jsonb_typeof(a.metadata->'buildTarget')='string' AND length(a.metadata->>'buildTarget') BETWEEN 1 AND 100
+  AND a.metadata->>'buildTarget'='Android'
   AND jsonb_typeof(a.metadata->'minRuntimeVersion')='string' AND length(a.metadata->>'minRuntimeVersion')<=50
   AND a.metadata->>'minRuntimeVersion' ~ '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
   AND jsonb_typeof(a.metadata->'requiredCapabilities')='array') IS NOT TRUE
@@ -74,7 +75,7 @@ BEGIN
   OR m.metadata->>'buildTarget' IS DISTINCT FROM a.metadata->>'buildTarget' OR m.metadata->>'minRuntimeVersion' IS DISTINCT FROM a.metadata->>'minRuntimeVersion'
   OR m.metadata->'requiredCapabilities' IS DISTINCT FROM a.metadata->'requiredCapabilities' THEN RETURN jsonb_build_object('code','PACKAGE_METADATA_MISMATCH','status',409);END IF;
  IF rel.id IS NOT NULL AND (prov.validation_run_id IS DISTINCT FROM run.id OR prov.manifest_artifact_id IS DISTINCT FROM m.id OR rp.candidate_artifact_id IS DISTINCT FROM a.id
-  OR rp.checksum_sha256 IS DISTINCT FROM a.sha256_hash OR rp.manifest_sha256 IS DISTINCT FROM m.sha256_hash OR rp.package_url IS DISTINCT FROM a.object_key OR rp.manifest_url IS DISTINCT FROM m.object_key)
+  OR rp.build_target IS DISTINCT FROM 'Android' OR rp.checksum_sha256 IS DISTINCT FROM a.sha256_hash OR rp.manifest_sha256 IS DISTINCT FROM m.sha256_hash OR rp.package_url IS DISTINCT FROM a.object_key OR rp.manifest_url IS DISTINCT FROM m.object_key)
   THEN RETURN jsonb_build_object('code','PLAYTEST_PACKAGE_MISMATCH','status',409);END IF;
  -- The package worker downloads the accepted Geometry at lease time. Geometry accepted after this attempt started (the shared IFC
  -- revision was processed again) means the package was built from other geometry: rebuild instead of trialling it.
@@ -241,6 +242,164 @@ CREATE OR REPLACE FUNCTION playtest_state(p_id uuid,p_family uuid) RETURNS jsonb
  FROM playtest_sessions s JOIN playtest_package_pins p ON p.playtest_id=s.id JOIN playtest_runtime_state r ON r.playtest_id=s.id WHERE s.id=p_id
 $$;
 
+-- Copied from TrainingEventAllowList.sql; reissue returns the source of the already pinned package (BE#259).
+CREATE OR REPLACE FUNCTION playtest_runtime_gate(p_action text,p_actor uuid,p_family uuid,p_playtest uuid,p_input jsonb,p_key text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE actor users;b buildings;session playtest_sessions;pin playtest_package_pins;rs playtest_runtime_state;ho playtest_handoffs;receipt playtest_command_receipts;
+ ent service_entitlements;h text;result jsonb;stamp timestamptz;e jsonb;n bigint;accepted jsonb:='[]';duplicates jsonb:='[]';conflicts jsonb:='[]';missing jsonb;ack bigint;existing playtest_events;rejected text;
+BEGIN
+ IF p_action NOT IN('Get','Handoff','Redeem','Reissue','Launched','Heartbeat','Events','Complete','Cancel') THEN RETURN jsonb_build_object('code','PLAYTEST_ACTION_INVALID','status',400);END IF;
+ IF p_action IN('Handoff','Reissue','Complete','Cancel') AND (p_key IS NULL OR length(p_key) NOT BETWEEN 1 AND 128 OR p_key ~ '[[:space:][:cntrl:]]') THEN RETURN jsonb_build_object('code','IDEMPOTENCY_KEY_REQUIRED','status',400);END IF;
+ PERFORM pg_advisory_xact_lock_shared(hashtextextended('fire3d:identity-management',0));
+ SELECT * INTO actor FROM users WHERE id=p_actor AND is_active AND deleted_at IS NULL AND (registration_expires_at IS NULL OR email_verified_at IS NOT NULL);
+ IF actor.id IS NULL OR NOT fet3d_live_family(p_actor,p_family) THEN RETURN jsonb_build_object('code','UNAUTHORIZED','status',401);END IF;
+ IF actor.role<>'OrganizationUser' THEN RETURN jsonb_build_object('code','FORBIDDEN','status',403);END IF;
+ IF p_action='Redeem' THEN
+  IF p_input->>'codeHash' IS NULL OR p_input->>'codeHash' !~ '^[0-9a-f]{64}$' THEN RETURN jsonb_build_object('code','PLAYTEST_HANDOFF_INVALID','status',404);END IF;
+  SELECT * INTO ho FROM playtest_handoffs WHERE code_hash=p_input->>'codeHash';
+  -- Another user's code is indistinguishable from an unknown code.
+  IF ho.id IS NULL OR ho.created_by<>p_actor THEN RETURN jsonb_build_object('code','PLAYTEST_HANDOFF_INVALID','status',404);END IF;
+  p_playtest:=ho.playtest_id;
+ END IF;
+ SELECT * INTO session FROM playtest_sessions WHERE id=p_playtest AND created_by=p_actor;
+ SELECT * INTO b FROM buildings WHERE id=session.building_id;
+ IF session.id IS NULL OR b.id IS NULL OR b.organization_id IS DISTINCT FROM actor.organization_id OR NOT b.is_active OR b.deleted_at IS NOT NULL
+  OR NOT EXISTS(SELECT 1 FROM organizations WHERE id=b.organization_id AND is_active AND deleted_at IS NULL) THEN RETURN jsonb_build_object('code','NOT_FOUND','status',404);END IF;
+ IF p_action='Get' THEN RETURN jsonb_build_object('code','OK','result',playtest_state(session.id,p_family));END IF;
+ -- Serialise every mutation of one playtest (complete/cancel races, redeem races, grant generations).
+ SELECT * INTO session FROM playtest_sessions WHERE id=session.id FOR UPDATE;
+ SELECT * INTO pin FROM playtest_package_pins WHERE playtest_id=session.id;
+ SELECT * INTO rs FROM playtest_runtime_state WHERE playtest_id=session.id FOR UPDATE;
+ IF pin.playtest_id IS NULL OR rs.playtest_id IS NULL THEN RETURN jsonb_build_object('code','PLAYTEST_SESSION_MISMATCH','status',409);END IF;
+ -- Same lock order as handoff rotation, cancel and start: playtest row first, then its handoff row.
+ IF p_action='Redeem' THEN SELECT * INTO ho FROM playtest_handoffs WHERE id=ho.id FOR UPDATE;END IF;
+ IF NOT fet3d_live_family(p_actor,p_family) THEN RETURN jsonb_build_object('code','UNAUTHORIZED','status',401);END IF;
+ stamp:=clock_timestamp();
+ IF p_key IS NOT NULL AND p_action IN('Handoff','Reissue','Complete','Cancel') THEN
+  -- Receipts bind actor/operation/resource/canonical input; the session family is checked live, not hashed.
+  h:=fet3d_jsonb_payload_hash(jsonb_build_object('resource',session.id,'input',p_input-'codeHash'-'codeCiphertext'));
+  SELECT * INTO receipt FROM playtest_command_receipts WHERE actor_id=p_actor AND operation=p_action AND idempotency_key=p_key;
+  IF receipt.result IS NOT NULL THEN
+   IF receipt.input_hash<>h THEN RETURN jsonb_build_object('code','IDEMPOTENCY_KEY_CONFLICT','status',409);END IF;
+   IF p_action IN('Reissue','Complete') AND pin.started_family IS DISTINCT FROM p_family THEN RETURN jsonb_build_object('code','PLAYTEST_SESSION_MISMATCH','status',409);END IF;
+   IF p_action='Handoff' THEN
+    SELECT * INTO ho FROM playtest_handoffs WHERE id=(receipt.result->>'handoffId')::uuid;
+    -- Only the issuing session may see the code again.
+    IF ho.issuing_family IS DISTINCT FROM p_family THEN RETURN jsonb_build_object('code','PLAYTEST_SESSION_MISMATCH','status',409);END IF;
+    IF ho.revoked_at IS NOT NULL OR ho.redeemed_at IS NOT NULL OR ho.expires_at<=stamp OR ho.code_ciphertext IS NULL THEN RETURN jsonb_build_object('code','PLAYTEST_HANDOFF_EXPIRED','status',409);END IF;
+    RETURN receipt.result||jsonb_build_object('codeCiphertext',encode(ho.code_ciphertext,'base64'));
+   END IF;
+   IF p_action='Reissue' AND ((receipt.result->>'expiresAt')::timestamptz<=stamp OR rs.grant_generation<>(receipt.result->>'generation')::int) THEN RETURN jsonb_build_object('code','PLAYTEST_GRANT_EXPIRED','status',409);END IF;
+   RETURN receipt.result;
+  END IF;
+ END IF;
+ IF p_action='Handoff' THEN
+  IF session.status<>'Created' THEN RETURN jsonb_build_object('code','PLAYTEST_ALREADY_STARTED','status',409);END IF;
+  IF p_input->>'codeHash' !~ '^[0-9a-f]{64}$' OR p_input->>'codeCiphertext' IS NULL THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',400);END IF;
+  -- Rotation: a new code invalidates every open code of this playtest.
+  UPDATE playtest_handoffs SET revoked_at=stamp,code_ciphertext=NULL WHERE playtest_id=session.id AND revoked_at IS NULL AND redeemed_at IS NULL;
+  INSERT INTO playtest_handoffs(id,playtest_id,code_hash,code_ciphertext,issuing_family,created_by,created_at,expires_at)
+   VALUES(gen_random_uuid(),session.id,p_input->>'codeHash',decode(p_input->>'codeCiphertext','base64'),p_family,p_actor,stamp,stamp+interval '5 minutes') RETURNING * INTO ho;
+  result:=jsonb_build_object('code','OK','handoffId',ho.id,'playtestId',session.id,'expiresAt',ho.expires_at);
+ ELSIF p_action='Redeem' THEN
+  IF ho.redeemed_at IS NOT NULL THEN
+   -- Replay for the same Mobile session only; a code never transfers to a second session.
+   IF ho.redeemed_family=p_family AND rs.bound_family=p_family THEN RETURN jsonb_build_object('code','OK','result',playtest_state(session.id,p_family));END IF;
+   RETURN jsonb_build_object('code','PLAYTEST_HANDOFF_USED','status',409);
+  END IF;
+  IF ho.revoked_at IS NOT NULL THEN RETURN jsonb_build_object('code','PLAYTEST_HANDOFF_REVOKED','status',409);END IF;
+  IF ho.expires_at<=stamp THEN RETURN jsonb_build_object('code','PLAYTEST_HANDOFF_EXPIRED','status',409);END IF;
+  IF session.status<>'Created' THEN RETURN jsonb_build_object('code','PLAYTEST_ALREADY_STARTED','status',409);END IF;
+  IF NOT fet3d_live_family(p_actor,ho.issuing_family) THEN RETURN jsonb_build_object('code','PLAYTEST_HANDOFF_ISSUER_INVALID','status',409);END IF;
+  UPDATE playtest_handoffs SET redeemed_at=stamp,redeemed_family=p_family,code_ciphertext=NULL WHERE id=ho.id;
+  UPDATE playtest_handoffs SET revoked_at=stamp,code_ciphertext=NULL WHERE playtest_id=session.id AND id<>ho.id AND revoked_at IS NULL AND redeemed_at IS NULL;
+  UPDATE playtest_runtime_state SET bound_family=p_family,bound_at=stamp WHERE playtest_id=session.id;
+  INSERT INTO audit_logs(id,user_id,organization_id,actor_type,action,target_entity,target_id,correlation_id,new_values,created_at) VALUES(gen_random_uuid(),p_actor,b.organization_id,'User','Update','PlaytestSession',session.id,gen_random_uuid(),jsonb_build_object('operation','RedeemHandoff','handoffId',ho.id),now());
+  RETURN jsonb_build_object('code','OK','result',playtest_state(session.id,p_family));
+ ELSIF p_action='Reissue' THEN
+  IF session.status<>'Launching' THEN RETURN jsonb_build_object('code',CASE WHEN session.status='Created' THEN 'PLAYTEST_NOT_STARTED' ELSE 'PLAYTEST_ALREADY_LAUNCHED' END,'status',409);END IF;
+  IF pin.started_family<>p_family THEN RETURN jsonb_build_object('code','PLAYTEST_SESSION_MISMATCH','status',409);END IF;
+  IF package_runtime_compatible(pin.snapshot->'metadata',session.runtime_version) IS NOT TRUE THEN RETURN jsonb_build_object('code','RUNTIME_INCOMPATIBLE','status',409);END IF;
+  IF NOT EXISTS(SELECT 1 FROM processing_job_attempts pa JOIN processing_jobs j ON j.id=pa.processing_job_id AND j.current_attempt_id=pa.id JOIN revision_artifacts art ON art.id=pin.artifact_id AND art.attempt_id=pa.id WHERE pa.id=pin.attempt_id AND pa.status='Succeeded' AND j.status='Succeeded' AND art.is_runtime_ready) THEN RETURN jsonb_build_object('code','PLAYTEST_PACKAGE_REQUIRED','status',409);END IF;
+  -- Same entitlement condition as start, without consuming another Trial unit.
+  SELECT * INTO ent FROM service_entitlements WHERE id=session.service_entitlement_id AND organization_id=b.organization_id AND building_id=b.id AND status IN('Active','Trial') AND starts_at<=stamp AND ends_at>stamp;
+  IF ent.id IS NULL THEN RETURN jsonb_build_object('code','PLAYTEST_ENTITLEMENT_REQUIRED','status',409);END IF;
+  stamp:=clock_timestamp();
+  UPDATE playtest_runtime_state SET grant_generation=grant_generation+1,grant_issued_at=stamp,grant_expires_at=stamp+interval '5 minutes' WHERE playtest_id=session.id RETURNING * INTO rs;
+  result:=jsonb_build_object('code','OK','playtestId',session.id,'actorId',p_actor,'familyId',p_family,'scenarioVersionId',session.scenario_version_id,'artifactId',pin.artifact_id,'validationRunId',pin.validation_run_id,'packageHash',pin.snapshot->>'packageHash','manifestHash',pin.snapshot->>'manifestHash','buildTarget',pin.snapshot->>'buildTarget','packageKey',pin.snapshot->>'packageKey','manifestKey',pin.snapshot->>'manifestKey','protocolVersion',session.protocol_version,'manifestSchemaVersion',session.manifest_schema_version,'runtimeVersion',session.runtime_version,'issuedAt',stamp,'expiresAt',stamp+interval '5 minutes','generation',rs.grant_generation,'packageSource',pin.package_kind);
+ ELSIF p_action='Launched' THEN
+  IF pin.started_family IS DISTINCT FROM p_family THEN RETURN jsonb_build_object('code','PLAYTEST_SESSION_MISMATCH','status',409);END IF;
+  IF session.status='Running' AND rs.launched_generation=(p_input->>'generation')::int THEN RETURN jsonb_build_object('code','OK','result',playtest_state(session.id,p_family));END IF;
+  IF session.status<>'Launching' THEN RETURN jsonb_build_object('code',CASE WHEN session.status='Created' THEN 'PLAYTEST_NOT_STARTED' ELSE 'PLAYTEST_NOT_LAUNCHING' END,'status',409);END IF;
+  IF jsonb_typeof(p_input->'generation') IS DISTINCT FROM 'number' OR (p_input->>'generation')::int<>rs.grant_generation THEN RETURN jsonb_build_object('code','PLAYTEST_GRANT_STALE','status',409);END IF;
+  IF rs.grant_expires_at<=stamp THEN RETURN jsonb_build_object('code','PLAYTEST_GRANT_EXPIRED','status',409);END IF;
+  UPDATE playtest_sessions SET status='Running' WHERE id=session.id;
+  UPDATE playtest_runtime_state SET launched_generation=rs.grant_generation,launched_at=stamp,last_heartbeat_at=stamp WHERE playtest_id=session.id;
+  INSERT INTO audit_logs(id,user_id,organization_id,actor_type,action,target_entity,target_id,correlation_id,new_values,created_at) VALUES(gen_random_uuid(),p_actor,b.organization_id,'User','Update','PlaytestSession',session.id,gen_random_uuid(),jsonb_build_object('operation','Launched','generation',rs.grant_generation),now());
+  RETURN jsonb_build_object('code','OK','result',playtest_state(session.id,p_family));
+ ELSIF p_action IN('Heartbeat','Events','Complete') THEN
+  -- After launch only the launching session may sync; a started playtest never moves to another device.
+  IF pin.started_family IS DISTINCT FROM p_family THEN RETURN jsonb_build_object('code','PLAYTEST_SESSION_MISMATCH','status',409);END IF;
+  IF rs.terminal_status IS NOT NULL AND p_action<>'Complete' THEN RETURN jsonb_build_object('code','PLAYTEST_TERMINAL','status',409,'terminalStatus',rs.terminal_status);END IF;
+  IF rs.terminal_status='Cancelled' THEN RETURN jsonb_build_object('code','PLAYTEST_TERMINAL','status',409,'terminalStatus',rs.terminal_status);END IF;
+  IF rs.terminal_status IS NULL AND session.status<>'Running' THEN RETURN jsonb_build_object('code','PLAYTEST_NOT_LAUNCHED','status',409);END IF;
+  IF p_action='Heartbeat' THEN
+   UPDATE playtest_runtime_state SET last_heartbeat_at=stamp WHERE playtest_id=session.id;
+   RETURN jsonb_build_object('code','OK','result',jsonb_build_object('serverTime',stamp,'status',session.status));
+  ELSIF p_action='Events' THEN
+   IF jsonb_typeof(p_input->'events') IS DISTINCT FROM 'array' OR jsonb_array_length(p_input->'events') NOT BETWEEN 1 AND 500 THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',422);END IF;
+   FOR e IN SELECT value FROM jsonb_array_elements(p_input->'events') LOOP
+    IF e->>'eventId' !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' OR jsonb_typeof(e->'sequence') IS DISTINCT FROM 'number' OR (e->>'sequence') !~ '^[1-9][0-9]{0,17}$'
+     OR NULLIF(e->>'schemaVersion','') IS NULL OR length(e->>'schemaVersion')>32 OR NULLIF(e->>'type','') IS NULL OR length(e->>'type')>100 OR jsonb_typeof(e->'payload') IS DISTINCT FROM 'object'
+     OR (e ? 'occurredAt' AND jsonb_typeof(e->'occurredAt') IS DISTINCT FROM 'string') THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',422);END IF;
+   END LOOP;
+   FOR e IN SELECT value FROM jsonb_array_elements(p_input->'events') LOOP
+    h:=fet3d_jsonb_payload_hash(e-'receivedAt');
+    SELECT * INTO existing FROM playtest_events WHERE playtest_id=session.id AND event_id=(e->>'eventId')::uuid;
+    IF existing.event_id IS NOT NULL THEN
+     IF existing.payload_hash<>h THEN conflicts:=conflicts||jsonb_build_object('eventId',e->>'eventId','code','EVENT_HASH_CONFLICT');
+     ELSIF existing.rejection_code IS NOT NULL THEN conflicts:=conflicts||jsonb_build_object('eventId',e->>'eventId','code',existing.rejection_code);
+     ELSE duplicates:=duplicates||to_jsonb(e->>'eventId');END IF;
+    ELSIF EXISTS(SELECT 1 FROM playtest_events WHERE playtest_id=session.id AND sequence=(e->>'sequence')::bigint) THEN
+     conflicts:=conflicts||jsonb_build_object('eventId',e->>'eventId','code','EVENT_SEQUENCE_CONFLICT');
+    ELSE
+     rejected:=training_event_rejection(session.runtime_version,e->>'type',e->'payload');
+     INSERT INTO playtest_events(playtest_id,event_id,sequence,schema_version,event_type,occurred_at,payload,payload_hash,received_at,rejection_code)
+      VALUES(session.id,(e->>'eventId')::uuid,(e->>'sequence')::bigint,e->>'schemaVersion',e->>'type',(e->>'occurredAt')::timestamptz,e->'payload',h,stamp,rejected);
+     IF rejected IS NULL THEN accepted:=accepted||to_jsonb(e->>'eventId');ELSE conflicts:=conflicts||jsonb_build_object('eventId',e->>'eventId','code',rejected);END IF;
+    END IF;
+   END LOOP;
+   SELECT COALESCE(max(sequence),0) INTO ack FROM (SELECT sequence,row_number() OVER(ORDER BY sequence) rn FROM playtest_events WHERE playtest_id=session.id) x WHERE sequence=rn;
+   SELECT COALESCE(jsonb_agg(jsonb_build_object('from',gap_start,'to',gap_end) ORDER BY gap_start),'[]') INTO missing FROM (
+    SELECT COALESCE(lag(sequence) OVER(ORDER BY sequence),0)+1 gap_start,sequence-1 gap_end FROM playtest_events WHERE playtest_id=session.id) g WHERE gap_end>=gap_start;
+   RETURN jsonb_build_object('code','OK','result',jsonb_build_object('accepted',accepted,'duplicates',duplicates,'conflicts',conflicts,'acknowledgedSequence',ack,'missingRanges',missing));
+  ELSE
+   IF rs.terminal_status='Completed' THEN RETURN jsonb_build_object('code','PLAYTEST_TERMINAL','status',409,'terminalStatus',rs.terminal_status);END IF;
+   IF jsonb_typeof(p_input->'lastEventSequence') IS DISTINCT FROM 'number' OR (p_input->>'lastEventSequence') !~ '^[0-9]{1,18}$' OR (p_input ? 'summary' AND jsonb_typeof(p_input->'summary') IS DISTINCT FROM 'object') THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',422);END IF;
+   SELECT count(*) INTO n FROM playtest_events WHERE playtest_id=session.id AND sequence<=(p_input->>'lastEventSequence')::bigint;
+   IF n<>(p_input->>'lastEventSequence')::bigint THEN
+    SELECT COALESCE(max(sequence),0) INTO ack FROM (SELECT sequence,row_number() OVER(ORDER BY sequence) rn FROM playtest_events WHERE playtest_id=session.id) x WHERE sequence=rn;
+    RETURN jsonb_build_object('code','PLAYTEST_EVENTS_INCOMPLETE','status',409,'acknowledgedSequence',ack);
+   END IF;
+   result:=jsonb_build_object('lastEventSequence',(p_input->>'lastEventSequence')::bigint,'summary',COALESCE(p_input->'summary','{}'),'completedAt',stamp,'completionHash',h);
+   UPDATE playtest_sessions SET status='Completed',ended_at=stamp,completion_idempotency_key='complete:'||p_actor||':'||p_key WHERE id=session.id;
+   UPDATE playtest_runtime_state SET terminal_status='Completed',terminal_at=stamp,completion_hash=h,completion=result WHERE playtest_id=session.id;
+   result:=jsonb_build_object('code','OK','result',playtest_state(session.id,p_family));
+  END IF;
+ ELSIF p_action='Cancel' THEN
+  IF rs.terminal_status IS NOT NULL THEN RETURN jsonb_build_object('code','PLAYTEST_TERMINAL','status',409,'terminalStatus',rs.terminal_status);END IF;
+  UPDATE playtest_sessions SET status='Cancelled',ended_at=stamp WHERE id=session.id;
+  -- No Trial refund. An issued grant cannot launch anymore because /launched requires Launching.
+  UPDATE playtest_runtime_state SET terminal_status='Cancelled',terminal_at=stamp WHERE playtest_id=session.id;
+  UPDATE playtest_handoffs SET revoked_at=stamp,code_ciphertext=NULL WHERE playtest_id=session.id AND revoked_at IS NULL AND redeemed_at IS NULL;
+  result:=jsonb_build_object('code','OK','result',playtest_state(session.id,p_family));
+ END IF;
+ INSERT INTO playtest_command_receipts(actor_id,operation,idempotency_key,input_hash,result) VALUES(p_actor,p_action,p_key,h,result);
+ INSERT INTO audit_logs(id,user_id,organization_id,actor_type,action,target_entity,target_id,correlation_id,new_values,created_at) VALUES(gen_random_uuid(),p_actor,b.organization_id,'User','Update','PlaytestSession',session.id,gen_random_uuid(),jsonb_build_object('operation',p_action),now());
+ IF p_action='Handoff' THEN RETURN result||jsonb_build_object('codeCiphertext',p_input->>'codeCiphertext');END IF;
+ RETURN result;
+END $$;
+
 -- Copied from PlaytestReads.sql; Availability adds packageSource and releasePackage (BE#259).
 CREATE OR REPLACE FUNCTION playtest_read_gate(p_action text,p_actor uuid,p_family uuid,p_scenario uuid,p_input jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
@@ -347,7 +506,8 @@ BEGIN
  IF lower(md->>'glbSha256') IS DISTINCT FROM glb.sha256_hash THEN errs:=errs||jsonb_build_object('glbSha256',jsonb_build_array('The map does not match the GLB of the same Geometry result.'));END IF;
  IF map.size_bytes IS NULL OR map.size_bytes NOT BETWEEN 1 AND 100663296 THEN errs:=errs||jsonb_build_object('sizeBytes',jsonb_build_array('The map must be 1 byte to 96 MiB.'));END IF;
  IF map.sha256_hash IS NULL OR map.sha256_hash !~ '^[0-9a-f]{64}$' THEN errs:=errs||jsonb_build_object('sha256',jsonb_build_array('The map has no SHA-256.'));END IF;
- IF jsonb_typeof(md->'floors') IS DISTINCT FROM 'array' OR jsonb_array_length(md->'floors') NOT BETWEEN 1 AND 200 THEN errs:=errs||jsonb_build_object('floors',jsonb_build_array('The map must list 1-200 floors.'));END IF;
+ IF (CASE WHEN jsonb_typeof(md->'floors')='array' THEN jsonb_array_length(md->'floors') NOT BETWEEN 1 AND 128 ELSE true END)
+  THEN errs:=errs||jsonb_build_object('floors',jsonb_build_array('The map must list 1-128 floors.'));END IF;
  IF errs<>'{}'::jsonb THEN RETURN jsonb_build_object('code','FLOOR_MAP_INVALID','status',409,'errors',errs);END IF;
  RETURN jsonb_build_object('code','OK','result',jsonb_build_object('scenarioVersionId',v.id,'scenarioHash',v.scenario_hash,'revisionId',v.revision_id,
   'sourceSha256',src.sha256_hash,'geometryArtifactId',glb.id,'geometrySha256',glb.sha256_hash,'attemptId',g,
@@ -356,14 +516,14 @@ END $$;
 
 DO $grants$ DECLARE r text;s record;sig text;BEGIN
  FOREACH sig IN ARRAY ARRAY['playtest_release_candidate(uuid)','playtest_lifecycle_gate(text,uuid,uuid,uuid,uuid,jsonb,text)','playtest_state(uuid,uuid)',
-  'playtest_read_gate(text,uuid,uuid,uuid,jsonb)','scenario_web_preview_gate(uuid,uuid,uuid)','playtest_default_source(uuid)'] LOOP
+  'playtest_runtime_gate(text,uuid,uuid,uuid,jsonb,text)','playtest_read_gate(text,uuid,uuid,uuid,jsonb)','scenario_web_preview_gate(uuid,uuid,uuid)','playtest_default_source(uuid)'] LOOP
   EXECUTE format('ALTER FUNCTION %s OWNER TO fet3d_ifc_upload_owner',sig);
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',sig);
   FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=r) THEN EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %I',sig,r);END IF;END LOOP;
  END LOOP;
  -- Only the gates are callable by the API logins; the candidate and default-source helpers and playtest_state stay internal.
  FOREACH r IN ARRAY ARRAY['fire3d_api','fet3d_backend_executor'] LOOP IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=r) THEN
-  EXECUTE format('GRANT EXECUTE ON FUNCTION playtest_lifecycle_gate(text,uuid,uuid,uuid,uuid,jsonb,text),playtest_read_gate(text,uuid,uuid,uuid,jsonb),scenario_web_preview_gate(uuid,uuid,uuid) TO %I',r);
+  EXECUTE format('GRANT EXECUTE ON FUNCTION playtest_lifecycle_gate(text,uuid,uuid,uuid,uuid,jsonb,text),playtest_runtime_gate(text,uuid,uuid,uuid,jsonb,text),playtest_read_gate(text,uuid,uuid,uuid,jsonb),scenario_web_preview_gate(uuid,uuid,uuid) TO %I',r);
  END IF;END LOOP;
  SELECT * INTO s FROM org_floor_map_trial_permissions;
  IF NOT s.had_create THEN REVOKE CREATE ON SCHEMA public FROM fet3d_ifc_upload_owner;END IF;

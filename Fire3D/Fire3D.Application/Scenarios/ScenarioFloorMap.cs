@@ -77,7 +77,7 @@ public static class FloorMapContract
     public const string SchemaVersion="fet3d.map2d/1";
     public const string ArtifactType="floor_map";
     public const long MaxBytes=96L*1024*1024;
-    public const int MaxFloors=200;
+    public const int MaxFloors=128;
     public const double MaxElevationMetres=10000;
     public sealed record Problem(string Path,string Message);
     private static readonly Regex Sha=new("^[0-9a-f]{64}$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));

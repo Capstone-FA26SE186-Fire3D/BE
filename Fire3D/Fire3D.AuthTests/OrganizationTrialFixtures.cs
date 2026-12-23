@@ -96,9 +96,11 @@ public sealed partial class AuthIntegrationTests
     private async Task PinSnapshotGeometry(Guid version, Guid glb, string sha = "") =>
         await ExecuteAsync($"SET session_replication_role=replica;UPDATE scenario_versions SET state_snapshot=state_snapshot||jsonb_build_object('geometry',jsonb_build_object('artifactId','{glb}','sha256Hash','{(sha == "" ? FloorMapGlbSha : sha)}')) WHERE id='{version}';RESET session_replication_role");
 
-    // Another package build of an existing saved version (a rebuild): the build target is part of the job input, so a new target is a new job.
-    private async Task<PackageBuild> BuildPackage(Guid owner, Guid version, string kind, string target, bool blocker = false)
+    // New target builds use the normal gate. For a same-target rebuild, move the old input hash aside in the fixture to keep both results.
+    private async Task<PackageBuild> BuildPackage(Guid owner, Guid version, string kind, string target, bool blocker = false, bool rebuild = false)
     {
+        if (rebuild)
+            await ExecuteAsync($"SET session_replication_role=replica;UPDATE processing_jobs SET input_hash=repeat(replace(id::text,'-',''),2) WHERE scenario_version_id='{version}' AND kind='{kind}' AND input_snapshot->>'buildTarget'='{target}';RESET session_replication_role");
         await using var authoringDb = BuildingContext(testConnection);
         var build = await new ScenarioWriteStore(authoringDb).BuildAsync(owner, version, new(kind, target), "build-" + Guid.NewGuid(), default);
         Assert.True(build.IsSuccess, build.Error?.Code); var job = build.Value;

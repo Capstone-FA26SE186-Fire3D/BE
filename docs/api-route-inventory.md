@@ -293,9 +293,9 @@
 | POST | /api/scenario-versions/{id}/package-builds | Bearer | Idempotency-Key | 202, 400, 409 |
 | POST | /api/scenario-versions/{id}/submit | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409 |
 | GET | /api/scenario-versions/{versionId} | Bearer | None | 200, 400, 403, 404 |
-| GET | /api/scenario-versions/{versionId}/floor-map | Bearer | None | 200, 401, 403, 404, 409, 503 |
 | GET | /api/scenario-versions/{versionId}/readiness | Bearer | None | 200, 401, 403, 404 |
 | GET | /api/scenario-versions/{versionId}/review | Bearer | None | 200, 401, 403, 404 |
+| GET | /api/scenario-versions/{versionId}/web-preview | Bearer | None | 200, 401, 403, 404, 409, 503 |
 | GET | /api/support/tickets | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
 | POST | /api/support/tickets | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/support/tickets/{id} | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |

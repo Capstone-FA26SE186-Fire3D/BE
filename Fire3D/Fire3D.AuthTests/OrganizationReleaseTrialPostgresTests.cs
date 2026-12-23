@@ -15,9 +15,9 @@ public sealed partial class AuthIntegrationTests
 {
     private sealed record ReleaseTrialFixture(Guid Owner, Guid Building, Guid Scenario, Guid Version, Guid Revision, Guid Run, Guid Artifact, Guid Web, Guid Mobile, Guid Trial);
 
-    private async Task<ReleaseTrialFixture> SeedReleaseTrial(int units = 2, bool blocker = false)
+    private async Task<ReleaseTrialFixture> SeedReleaseTrial(int units = 2, bool blocker = false, string buildTarget = "Android")
     {
-        var f = await SeedReadyPackage("ReleasePackage", blocker);
+        var f = await SeedReadyPackage("ReleasePackage", blocker, buildTarget: buildTarget);
         var building = (Guid)(await ScalarAsync($"SELECT building_id FROM revisions WHERE id='{f.Revision}'"))!;
         var scenario = (Guid)(await ScalarAsync($"SELECT scenario_id FROM scenario_versions WHERE id='{f.Version}'"))!;
         return new(f.Owner, building, scenario, f.Version, f.Revision, f.Run, f.Artifact, await SeedPlaytestFamily(f.Owner), await SeedPlaytestFamily(f.Owner), await SeedTrial(f.Owner, building, units));
@@ -33,7 +33,7 @@ public sealed partial class AuthIntegrationTests
         var packageHash = (string)(await ScalarAsync($"SELECT sha256_hash FROM revision_artifacts WHERE id='{f.Artifact}'"))!;
         // One valid build is one job; asking again with the same input returns the same job.
         await using (var authoring = BuildingContext(testConnection))
-            Assert.Equal((Guid)(await ScalarAsync($"SELECT job_id FROM revision_artifacts WHERE id='{f.Artifact}'"))!, (await new ScenarioWriteStore(authoring).BuildAsync(f.Owner, f.Version, new("ReleasePackage", "Windows"), "ready-build", default)).Value);
+            Assert.Equal((Guid)(await ScalarAsync($"SELECT job_id FROM revision_artifacts WHERE id='{f.Artifact}'"))!, (await new ScenarioWriteStore(authoring).BuildAsync(f.Owner, f.Version, new("ReleasePackage", "Android"), "ready-build", default)).Value);
         var before = await CountSideEffects(f.Revision);
         Assert.Equal(1L, before.Jobs);
         await WithPlaytestRuntimeGates(async runtime =>
@@ -78,9 +78,15 @@ public sealed partial class AuthIntegrationTests
             Assert.Equal(0, await ScalarAsync($"SELECT playtest_units_used FROM service_entitlements WHERE id='{f.Trial}'"));
             var started = await store.StartAsync(f.Owner, f.Mobile, id, new("1.0.0"), "trial-start", default);
             Assert.True(started.IsSuccess, started.Error?.Code);
-            Assert.Equal(("ReleasePackage", f.Artifact, packageHash), (started.Value!.PackageSource, started.Value.ArtifactId, started.Value.PackageHash));
+            Assert.Equal(("ReleasePackage", f.Artifact, packageHash, "Android"), (started.Value!.PackageSource, started.Value.ArtifactId, started.Value.PackageHash, started.Value.BuildTarget));
             Assert.Contains("\"package_source\":\"ReleasePackage\"", System.Text.Encoding.UTF8.GetString(Microsoft.IdentityModel.Tokens.Base64UrlEncoder.DecodeBytes(started.Value.LaunchGrant.Split('.')[1])));
             Assert.Equal(started.Value.LaunchGrant, (await store.StartAsync(f.Owner, f.Mobile, id, new("1.0.0"), "trial-start", default)).Value!.LaunchGrant);
+            var reissued = await store.ReissueGrantAsync(f.Owner, f.Mobile, id, "trial-reissue", default);
+            Assert.True(reissued.IsSuccess, reissued.Error?.Code);
+            Assert.Equal(("ReleasePackage", f.Artifact, packageHash, started.Value.ManifestHash, 2),
+                (reissued.Value!.PackageSource, reissued.Value.ArtifactId, reissued.Value.PackageHash, reissued.Value.ManifestHash, reissued.Value.Generation));
+            Assert.Contains("\"package_source\":\"ReleasePackage\"", System.Text.Encoding.UTF8.GetString(Microsoft.IdentityModel.Tokens.Base64UrlEncoder.DecodeBytes(reissued.Value.LaunchGrant.Split('.')[1])));
+            Assert.Equal(reissued.Value.LaunchGrant, (await store.ReissueGrantAsync(f.Owner, f.Mobile, id, "trial-reissue", default)).Value!.LaunchGrant);
             Assert.Equal(1, await ScalarAsync($"SELECT playtest_units_used FROM service_entitlements WHERE id='{f.Trial}'"));
         });
         var after = await CountSideEffects(f.Revision);
@@ -88,6 +94,30 @@ public sealed partial class AuthIntegrationTests
         Assert.Equal((before.Jobs, before.Playtests + 1, before.TrialUnits + 1, before.LearnerSessions, before.Preparations, before.Seats, before.Results, before.Releases),
             (after.Jobs, after.Playtests, after.TrialUnits, after.LearnerSessions, after.Preparations, after.Seats, after.Results, after.Releases));
         Assert.Equal("Succeeded", await ScalarAsync($"SELECT status::text FROM processing_jobs WHERE id=(SELECT job_id FROM revision_artifacts WHERE id='{f.Artifact}')"));
+    }
+
+    [PostgresFact]
+    public async Task Org_trial_only_selects_android_packages()
+    {
+        var f = await SeedReleaseTrial(buildTarget: "Windows");
+        await WithPlaytestRuntimeGates(async runtime =>
+        {
+            await using var db = BuildingContext(runtime);
+            var store = new PlaytestLifecycle(db, Options.Create(HandoffOptions));
+            var availability = (await store.AvailabilityAsync(f.Owner, f.Web, f.Scenario, f.Version, default, "ReleasePackage")).Value!;
+            Assert.False(availability.CanCreate);
+            Assert.Equal("PLAYTEST_PACKAGE_REQUIRED", availability.ReleasePackage!.Code);
+            Assert.Equal("PLAYTEST_PACKAGE_REQUIRED", (await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, ReleaseTrial(f), "windows-only", default)).Error?.Code);
+            Assert.Equal(0L, await ScalarAsync($"SELECT count(*) FROM playtest_sessions WHERE revision_id='{f.Revision}'"));
+
+            var android = await BuildPackage(f.Owner, f.Version, "ReleasePackage", "Android");
+            await BuildPackage(f.Owner, f.Version, "ReleasePackage", "WebGL");
+            var ready = (await store.AvailabilityAsync(f.Owner, f.Web, f.Scenario, f.Version, default)).Value!;
+            Assert.Equal((true, android.Artifact, "Android"), (ready.CanCreate, ready.ReleasePackage!.ArtifactId, ready.ReleasePackage.BuildTarget));
+            var trial = await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, ReleaseTrial(f), "android-only", default);
+            Assert.True(trial.IsSuccess, trial.Error?.Code);
+            Assert.Equal((android.Artifact, "Android"), (trial.Value!.ArtifactId, trial.Value.BuildTarget));
+        });
     }
 
     [PostgresFact]
@@ -109,14 +139,14 @@ public sealed partial class AuthIntegrationTests
             var old = (await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, ReleaseTrial(f), "old-pin", default)).Value!;
             Assert.Equal(f.Artifact, old.ArtifactId);
             // A rebuild that passes QA becomes the version's package: the old pin cannot start and no Trial unit is used.
-            var rebuilt = await BuildPackage(f.Owner, f.Version, "ReleasePackage", "Android");
+            var rebuilt = await BuildPackage(f.Owner, f.Version, "ReleasePackage", "Android", rebuild: true);
             Assert.Equal("PLAYTEST_PACKAGE_STALE", (await store.StartAsync(f.Owner, f.Web, old.Id, new("1.0.0"), "old-start", default)).Error?.Code);
             Assert.Equal(0, await ScalarAsync($"SELECT playtest_units_used FROM service_entitlements WHERE id='{f.Trial}'"));
             var renewed = (await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, ReleaseTrial(f), "new-pin", default)).Value!;
             Assert.Equal((rebuilt.Artifact, rebuilt.Run), (renewed.ArtifactId, renewed.ValidationRunId));
             Assert.NotEqual(old.PackageHash, renewed.PackageHash);
             // The newest build failed QA: no fallback to the older passing build, and the pinned one cannot start either.
-            await BuildPackage(f.Owner, f.Version, "ReleasePackage", "WebGL", blocker: true);
+            await BuildPackage(f.Owner, f.Version, "ReleasePackage", "Android", blocker: true, rebuild: true);
             Assert.Equal("PLAYTEST_PACKAGE_QA_NOT_PASSED", (await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, ReleaseTrial(f), "after-failed", default)).Error?.Code);
             Assert.Equal("PLAYTEST_PACKAGE_QA_NOT_PASSED", (await store.StartAsync(f.Owner, f.Web, renewed.Id, new("1.0.0"), "renewed-start", default)).Error?.Code);
             Assert.Equal(0, await ScalarAsync($"SELECT playtest_units_used FROM service_entitlements WHERE id='{f.Trial}'"));
@@ -149,7 +179,7 @@ public sealed partial class AuthIntegrationTests
         var released = (Guid)(await ScalarAsync($"SELECT candidate_artifact_id FROM release_packages p JOIN releases r ON r.id=p.release_id WHERE r.scenario_version_id='{f.Version}'"))!;
         Assert.Equal(f.Artifact, released);
         // A newer build after the release does not replace the package learners receive: the trial keeps the released one.
-        await BuildPackage(f.Owner, f.Version, "ReleasePackage", "Android");
+        await BuildPackage(f.Owner, f.Version, "ReleasePackage", "Android", rebuild: true);
         await WithPlaytestRuntimeGates(async runtime =>
         {
             await using var db = BuildingContext(runtime);

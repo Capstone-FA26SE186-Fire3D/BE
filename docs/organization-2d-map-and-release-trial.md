@@ -6,74 +6,67 @@ On the version screen the organization has two independent, optional checks of a
 
 | Check | Route | Needs a build? | Creates |
 |---|---|---|---|
-| 2D layout check (Web) | `GET /api/scenario-versions/{versionId}/floor-map` | No. Works before, during, after a 3D build and when it failed | Nothing: no job, playtest, Trial unit, seat, score, receipt or audit row |
-| 3D trial (Android) | the existing playtest routes with `packageSource: "ReleasePackage"` | The version's ReleasePackage, Succeeded and QA Passed | One playtest; start uses one Trial unit when the Building has no paid service (existing policy). No job, no package, no release, nothing on the learner side |
+| 2D layout check (Web) | `GET /api/scenario-versions/{versionId}/web-preview` | No. Works before, during, after a 3D build and when it failed | Nothing: no job, playtest, Trial unit, seat, score, receipt or audit row |
+| 3D trial (Android) | the existing playtest routes; `packageSource: "ReleasePackage"`, or no `packageSource` for a version with a ReleasePackage build (FE#325) | The version's ReleasePackage, Succeeded and QA Passed | One playtest; start uses one Trial unit when the Building has no paid service (existing policy). No job, no package, no release, nothing on the learner side |
 
 QA, content review (thẩm định), release Build/Publish and learner rules are unchanged. Skipping both checks still allows release.
 
-## 1. 2D floor map
+## 1. 2D web preview (FE#325)
+
+The contract is the one FE#325 (FE#324, merged on FE `develop`) already calls: `src/features/scenarios/web-preview/load.ts` and `map.worker.ts`.
 
 ### Where the map comes from (Unity#180 contract)
 
-The Unity repository (Unity#180, Geometry worker) was not reachable from the backend team's tools (private), and "BE PR #180" is an unrelated AI PR, so the contract below is defined by the backend from what it already stores and must be confirmed by Unity#180:
-
-- The Geometry worker (Python + IfcOpenShell, once per IFC revision) adds an **optional** output in the same attempt as `preview_glb`:
-  `artifactType: "floor_map"`, `schemaVersion: "fet3d.floormap/1"`, `objectKey: <outputPrefix>floor_map.json`, `sha256Hash`, `sizeBytes` (at most 96 MiB), `outcome: "Passed"`, `issues: []`, and `metadata` = the header in [`contracts/ifc/v1/floor-map.schema.json`](../contracts/ifc/v1/floor-map.schema.json):
+- The Geometry worker (once per IFC revision) adds an **optional** output in the same attempt as `preview_glb`:
+  `artifactType: "floor_map"`, `schemaVersion: "fet3d.map2d/1"`, `objectKey: <outputPrefix>floor_map.json`, `sha256Hash`, `sizeBytes` (at most 96 MiB), `outcome: "Passed"`, `issues: []`, and `metadata` = the header in [`contracts/ifc/v1/map2d.schema.json`](../contracts/ifc/v1/map2d.schema.json):
 
   ```json
   {
-    "schemaVersion": "fet3d.floormap/1",
+    "schema": "fet3d.map2d/1",
     "revisionId": "<lease revisionId>",
     "geometryAttemptId": "<lease attemptId>",
     "sourceSha256": "<inputs[0].sha256 of the lease (IFC)>",
     "glbSha256": "<sha256Hash of preview_glb of this attempt>",
-    "units": "m", "upAxis": "Y",
-    "bounds": { "min": [0, 0, 0], "max": [40, 7, 25] },
-    "floors": [ { "id": "L1", "name": "Tầng 1", "elevation": 0 }, { "id": "L2", "name": "Tầng 2", "elevation": 3.5 } ],
+    "units": "m", "axis": "Y-up",
+    "coordinateTransform": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
+    "floors": [ { "id": "L1", "elevation": 0 }, { "id": "L2", "elevation": 3.5 } ],
     "generator": { "name": "GeometryWorker", "version": "1.0.0" }
   }
   ```
 
-- The file body (floor areas and openings, walls, columns, doors, obstacles, stair links by GlobalId, in GLB coordinates) is opaque to the backend and parsed by the Web worker. Its inner schema is owned by Unity#180 and FE#324.
-- **Isolation:** one Failed output or Error/Critical issue fails the whole Geometry run. So a map that could not be exported is **omitted**, never registered as Failed. The output route answers `422 FLOOR_MAP_OUTCOME_INVALID` for such a map and `422 FLOOR_MAP_INVALID` (errors per `output.metadata.*` field) for a bad header, wrong schema or a file over 96 MiB; the worker then completes without the map. A worker that never sends a map (older worker) keeps working: GLB, metadata and Android builds are unaffected.
+- The file itself is the fet3d.map2d/1 JSON the Web worker parses: `schema`, `revisionId`, `sourceSha256`, `units`, `axis`, `coordinateTransform` (the same values as the header), `floors[{id, elevation, transform, walkable, obstacles, doors}]` (polygons with `ifcGlobalId`, `outer`, `holes`), `stairs[{ifcGlobalId, from, to}]`, `issues[]`. Example: FE `tests/fixtures/ifc/map2d-three-floors.json`. The backend does not parse the body; it checks the header, the stored size and the SHA-256.
+- **Isolation:** one Failed output or Error/Critical issue fails the whole Geometry run, so a map that could not be exported is **omitted**, never registered as Failed. The output route answers `422 FLOOR_MAP_OUTCOME_INVALID` for such a map and `422 FLOOR_MAP_INVALID` (errors per `output.metadata.*` field) for a bad header, wrong schema or a file over 96 MiB. A worker that never sends a map keeps working: GLB, metadata and Android builds are unaffected.
 
 ### Read checks (every call)
 
-1. Live session, `OrganizationUser` (PlatformAdmin, Trainee, FireSafetyExpert: 403), user active, the Building and organization of the version active and the user's organization (otherwise 404, like other tenant routes). Any OrganizationUser of that organization may read it (not owner-scoped).
-2. The version is saved (immutable `state_snapshot`); the snapshot of **exactly that version** is returned, never "the newest".
-3. The map is the `floor_map` of the revision's **accepted Geometry attempt** (current attempt of a Succeeded Geometry job with a Passed run and no Error/Critical issue). A newer accepted attempt without a map means no map: the older map is never served.
-4. Header against the database: `schemaVersion`, `revisionId`, `geometryAttemptId`, `sourceSha256` (IFC source of that Geometry job), `glbSha256` (`preview_glb` of the same attempt), size 1 byte–96 MiB, 1–200 floors, then the full header rules (units, Y up, bounds with positive plan area and extents ≤ 10 km, unique floor ids, finite elevations).
-5. Storage HEAD: the stored size and S3 SHA-256 checksum must equal the registered ones (an object without checksum is refused). Then a GET URL valid **5 minutes** is signed. No cookies or bearer token are needed for the URL; do not log or persist it.
+1. Live session, `OrganizationUser` (PlatformAdmin, Trainee, FireSafetyExpert: 403), user active, the Building and organization of the version active and the user's organization (otherwise 404). Any OrganizationUser of that organization may read it (not owner-scoped).
+2. The version is saved (immutable `state_snapshot`).
+3. The map is the `floor_map` of the revision's **accepted Geometry attempt**; a newer accepted attempt without a map means no map (the older map is never served).
+4. The saved version must pin that attempt's GLB: `stateSnapshot.geometry.artifactId` and `sha256Hash` equal the attempt's `preview_glb`. A legacy snapshot without geometry, or a version saved on an older Geometry result, gets `FLOOR_MAP_NOT_AVAILABLE` (`errors.geometry`): save a new version.
+5. Header against the database: `schema`, `revisionId`, `geometryAttemptId`, `sourceSha256` (IFC source of that Geometry job), `glbSha256`, size 1 byte–96 MiB, 1–128 floors, then the full header rules (units, axis, 16-number `coordinateTransform`, unique floor ids, finite elevations).
+6. Storage HEAD: the stored size and S3 SHA-256 checksum must equal the registered ones (an object without checksum is refused). Then a GET URL valid **5 minutes** is signed. No cookies or bearer token are needed for the URL; do not log or persist it.
 
 ### Success `200`
 
-`GET /api/scenario-versions/0d6f.../floor-map` (Bearer of an OrganizationUser, `Cache-Control: no-store` in the response)
+`GET /api/scenario-versions/0d6f.../web-preview` (Bearer of an OrganizationUser, `Cache-Control: no-store`) returns exactly FE's `Ticket`:
 
 ```json
 {
   "scenarioVersionId": "0d6f2a64-6f7b-4c55-9d1c-2b3e4f5a6b7c",
-  "scenarioId": "a1b2c3d4-0000-4000-8000-000000000001",
-  "buildingId": "b1b2c3d4-0000-4000-8000-000000000002",
-  "revisionId": "6f0c1d1e-8a5e-4a43-9a52-0d8b5d7b1a10",
-  "versionNumber": 3,
   "scenarioHash": "5e2f…64 hex",
-  "snapshot": { "spawnPoints": [ { "x": 1, "y": 2, "z": 3, "rotation": 0 } ], "goals": [ … ], "hazards": [ … ], "blockedElements": [ … ], "scoringConfig": { "timeLimitSeconds": 60, … }, "…": "the saved fet3d.editor/1 state" },
-  "map": {
-    "artifactId": "c9d8e7f6-0000-4000-8000-000000000003",
-    "geometryAttemptId": "0b7d5f0e-2f8f-4f53-9b7f-3d3f4f2b8c21",
-    "schemaVersion": "fet3d.floormap/1",
-    "sha256": "7aa1…64 hex",
-    "sizeBytes": 1834221,
-    "url": "https://<bucket>.s3.<region>.amazonaws.com/worker-output/…/floor_map.json?X-Amz-…",
-    "expiresAt": "2026-12-22T09:05:00+00:00",
-    "metadata": { "schemaVersion": "fet3d.floormap/1", "units": "m", "upAxis": "Y", "bounds": { "min": [0,0,0], "max": [40,7,25] }, "floors": [ … ], "…": "the header above" }
-  },
-  "glb": { "artifactId": "d1e2f3a4-0000-4000-8000-000000000004", "sha256": "9a8b…64 hex" },
-  "layoutCheckOnly": true
+  "revisionId": "6f0c1d1e-8a5e-4a43-9a52-0d8b5d7b1a10",
+  "sourceSha256": "1094…64 hex",
+  "geometryArtifactId": "d1e2f3a4-0000-4000-8000-000000000004",
+  "geometrySha256": "9a8b…64 hex",
+  "attemptId": "0b7d5f0e-2f8f-4f53-9b7f-3d3f4f2b8c21",
+  "mapArtifactId": "c9d8e7f6-0000-4000-8000-000000000003",
+  "mapSha256": "7aa1…64 hex",
+  "sizeBytes": 1834221,
+  "url": "https://<bucket>.s3.<region>.amazonaws.com/worker-output/…/floor_map.json?X-Amz-…"
 }
 ```
 
-FE: download `map.url` without credentials, check `map.sha256` and `map.sizeBytes` while streaming (the URL answers 403 after `expiresAt`: call the route again), then combine with `snapshot` in the tab only. `layoutCheckOnly` means the result is a layout check, not an assessment.
+`scenarioHash` and `revisionId` equal `GET /api/scenario-versions/{id}`; `geometryArtifactId` / `geometrySha256` equal its `stateSnapshot.geometry.artifactId` / `sha256Hash`. FE downloads `url` without credentials and without redirects, checks `sizeBytes` and `mapSha256`, and on a 401/403 from storage asks for one new ticket with the same identity.
 
 ### Errors (ProblemDetails `{title, status, code, errors?}`)
 
@@ -83,15 +76,10 @@ FE: download `map.url` without credentials, check `map.sha256` and `map.sizeByte
 | 403 | (`FORBIDDEN`) | Not an OrganizationUser (Admin, Trainee, Expert) | Hide 2D |
 | 404 | `NOT_FOUND` | Unknown version, another organization's version, Building or organization deactivated (rights lost) | Discard data, leave the screen |
 | 409 | `SCENARIO_VERSION_NOT_SAVED` | Legacy version without snapshot | Save a new version |
-| 409 | `FLOOR_MAP_NOT_AVAILABLE` | No accepted Geometry, no map in the accepted attempt (older worker / export skipped), or file missing in storage. `errors.geometry` or `errors.floorMap` | Show "2D not available"; 3D build unaffected |
-| 409 | `FLOOR_MAP_INVALID` | Header names another revision/attempt/IFC/GLB, bad schema or dimensions, or stored size/SHA-256 differ. `errors` per field (`revisionId`, `geometryAttemptId`, `sourceSha256`, `glbSha256`, `schemaVersion`, `floors`, `bounds`, `sha256`, …) | Show "2D map invalid", do not draw |
+| 409 | `FLOOR_MAP_NOT_AVAILABLE` | No accepted Geometry, no map in the accepted attempt, the version does not pin that attempt's GLB, or file missing in storage. `errors.geometry` or `errors.floorMap` | Show "2D not available"; 3D unaffected |
+| 409 | `FLOOR_MAP_INVALID` | Header names another revision/attempt/IFC/GLB, bad schema or header, or stored size/SHA-256 differ. `errors` per field | Show "2D map invalid", do not draw |
 | 503 | `FLOOR_MAP_STORAGE_UNAVAILABLE` | Storage could not be checked | Retry later |
 | (storage 403) | — | Signed URL expired | Call the route again for a new URL |
-
-```json
-{ "title": "The 2D floor map does not match this IFC revision, Geometry result or schema.", "status": 409, "code": "FLOOR_MAP_INVALID",
-  "errors": { "glbSha256": ["The map does not match the GLB of the same Geometry result."], "revisionId": ["The map names another IFC revision."] } }
-```
 
 ## 2. 3D trial on the QA-passed ReleasePackage
 
@@ -101,8 +89,8 @@ No new route: the existing playtest flow ([playtest-manual-test.md](playtest-man
 
 `playtest_release_candidate(version)` gives exactly one candidate or a refusal; the client never sends a package or artifact id and there is no fallback:
 
-1. If a release of this (revision, version) exists: its package (`release_packages` + `release_build_provenance`), so the trial uses the same artifact and hash learners receive. Revoked release → `PLAYTEST_PACKAGE_REVOKED`.
-2. Otherwise the **newest Succeeded `ReleasePackage` job** of exactly this version and revision (its current attempt).
+1. If a release of this (revision, version) exists: its package (`release_packages` + `release_build_provenance`), so the trial uses the same artifact and hash learners receive. Revoked release → `PLAYTEST_PACKAGE_REVOKED`. A released package for a different platform → `PLAYTEST_PACKAGE_MISMATCH`.
+2. Otherwise the **newest Succeeded Android `ReleasePackage` job** of exactly this version and revision (its current attempt).
 3. That attempt's validation run must be `Passed` with no Error/Critical issue (`PLAYTEST_PACKAGE_QA_NOT_PASSED`, even if an older build passed), for the same scenario version, revision and scenario hash, with runtime-ready `unity_package` and `manifest` outputs whose five contract fields agree (`PACKAGE_METADATA_MISMATCH`), and, for a release, equal to the release record (`PLAYTEST_PACKAGE_MISMATCH`).
 4. The package must have been built after the revision's accepted Geometry: if the shared IFC revision's Geometry was accepted again later, `PLAYTEST_PACKAGE_STALE` (rebuild).
 5. Optional `packageHash` in the request must equal the selected package (`PACKAGE_METADATA_MISMATCH`).
@@ -157,7 +145,7 @@ Then, unchanged: `POST /api/playtests/{id}/handoffs` (QR deep link `fet3d://play
   "packageSource": "ReleasePackage" }
 ```
 
-The launch grant also carries the claim `package_source`. Launch, heartbeat, `events:batch`, complete and cancel are unchanged; results stay in playtest tables (no learner session, seat, score or analytics). Do not switch to a learning session on any error.
+The launch grant also carries the claim `package_source`. Before Unity confirms launch, `POST /api/playtests/{id}/launch-grants` issues a new grant with the same pinned source, artifact and hashes. Replaying that request returns the same grant and consumes no extra Trial unit. Launch, heartbeat, `events:batch`, complete and cancel are unchanged; results stay in playtest tables (no learner session, seat, score or analytics). Do not switch to a learning session on any error.
 
 ### Trial errors (ProblemDetails `code`)
 
@@ -181,25 +169,26 @@ The launch grant also carries the claim `package_source`. Launch, heartbeat, `ev
 
 ## 3. Compatibility
 
-- Without `packageSource` everything behaves as before (PlaytestPackage selection, availability, receipts). Existing playtests, pins and receipts keep working; their pins are `PlaytestPackage` (new column `playtest_package_pins.package_kind`, default `PlaytestPackage`). Old start receipts replay without `packageSource` (clients default it to `PlaytestPackage`).
+- Without `packageSource` (FE#325 sends none): a draft, or a saved version that never had a ReleasePackage build or a release, behaves as before (PlaytestPackage selection, availability). A saved version with a ReleasePackage build or a release uses the ReleasePackage rules above, strictly (no fallback to a PlaytestPackage); availability reports the resolved `packageSource`. Existing playtests, pins and receipts keep working; their pins are `PlaytestPackage` (new column `playtest_package_pins.package_kind`, default `PlaytestPackage`). Old start receipts replay without `packageSource` (clients default it to `PlaytestPackage`).
 - `POST /api/scenario-versions/{id}/package-builds` with `PlaytestPackage` still works; the new Web flow simply stops offering it. Build counts are unchanged: one valid build request is one job, the same input returns the same job, and neither 2D nor the 3D trial creates a job.
-- Rollout: apply the migration before the binary. It is forward-only (`Down` throws) and additive; a previous binary works against the new database (it never sends `packageSource`, so it keeps the PlaytestPackage path). To switch the features off without a rollback, the Web hides the 2D button and stops sending `packageSource`; started playtests continue unchanged.
+- Rollout: apply the migration before the binary. It is forward-only (`Down` throws) and additive; existing pins retain `PlaytestPackage`. An omitted `packageSource` follows the server selection above, including with a previous binary. If the feature needs to be disabled in the UI, hide the preview and the ReleasePackage trial controls.
 
 ## 4. Tests (actual migrations, restricted runtime logins, fake worker outputs and fake S3)
 
-`AuthIntegrationTests.Org_trial_*`, `Floor_map_*` and `FloorMapContractTests`:
+`AuthIntegrationTests.Org_trial_*`, `Web_preview_*` and `FloorMapContractTests`:
 
 | Acceptance case | Test |
 |---|---|
-| QA-passed ReleasePackage, QR redeem/reuse, runtime, 1 job before = 1 job after, Trial unit once, no learner rows/release, package id + hash recorded | `Org_trial_reuses_the_qa_passed_release_package_through_the_qr_flow_without_extra_jobs` |
+| QA-passed ReleasePackage, QR redeem/reuse, runtime, grant reissue/replay, 1 job before = 1 job after, Trial unit once, no learner rows/release, package id + hash recorded | `Org_trial_reuses_the_qa_passed_release_package_through_the_qr_flow_without_extra_jobs` |
+| Windows-only build is unavailable; newer WebGL build leaves the Android package as the candidate | `Org_trial_only_selects_android_packages` |
 | Failed QA, rebuilt (old pin → stale), newest build failed (no fallback), changed shared IFC geometry → stale | `Org_trial_refuses_failed_qa_rebuilt_old_and_geometry_stale_packages_without_fallback` |
 | Released package used exactly, revoked release refused | `Org_trial_uses_exactly_the_released_package_and_refuses_a_revoked_release` |
 | Admin, Trainee, Expert, other organization, colleague, expired/reused code, organization or user deactivated | `Org_trial_rechecks_role_tenant_rights_and_qr_codes` |
 | Direct HTTP: anonymous 401, Admin/Trainee 403, bad `packageSource` 400 | `Org_trial_HTTP_direct_calls_check_role_and_package_source` |
-| 2D: exact saved snapshot, two versions sharing one IFC, retry/replay, 0 side effects (jobs, playtests, receipts, Trial, sessions, seats, results, releases, audit) | `Floor_map_returns_the_saved_snapshot_and_verified_map_without_side_effects` |
-| 2D: Admin/Trainee/Expert/other org/unknown version/lost rights, bad hash, missing checksum, missing file, storage down | `Floor_map_refuses_wrong_role_tenant_version_lost_rights_and_bad_bytes` |
-| 2D missing does not block 3D; re-accepted Geometry without map; wrong header provenance; bad dimensions | `Floor_map_follows_the_accepted_geometry_and_never_blocks_the_3d_trial` |
-| HTTP 401/403/404/200, no-store, no storage key in the body, 0 jobs | `Floor_map_HTTP_route_checks_role_and_returns_no_store_map` |
-| Worker output: failed map refused, schema/size/header rules | `Floor_map_worker_output_must_pass_and_satisfy_the_header_contract` |
+| 2D: exact saved snapshot, two versions sharing one IFC, retry/replay, 0 side effects (jobs, playtests, receipts, Trial, sessions, seats, results, releases, audit) | `Web_preview_returns_the_ticket_of_the_saved_version_without_side_effects` |
+| 2D: Admin/Trainee/Expert/other org/unknown version/lost rights, bad hash, missing checksum, missing file, storage down | `Web_preview_refuses_wrong_role_tenant_version_lost_rights_and_bad_bytes` |
+| 2D missing does not block 3D; re-accepted Geometry without map; wrong header provenance; bad dimensions | `Web_preview_follows_the_pinned_accepted_geometry_and_never_blocks_the_3d_trial` |
+| HTTP 401/403/404/200, no-store, no storage key in the body, 0 jobs | `Web_preview_HTTP_route_checks_role_and_returns_the_FE_ticket` |
+| Worker output: failed map refused, schema/size/header rules and the 128-floor boundary | `Floor_map_worker_output_must_pass_and_satisfy_the_map2d_header_contract` |
 
 Not verified here: a real Unity#180 worker, S3, the Web worker/canvas and an Android device (C01, C08, C10 of the FE plan's matrix).

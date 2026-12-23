@@ -57,9 +57,9 @@ public sealed partial class AuthIntegrationTests
     }
 
     // Geometry with a map whose GLB the saved version pins, as on a version saved after the IFC was processed.
-    private async Task<MapGeometry> SeedPinnedMap(ReleaseTrialFixture f, Action<JsonObject>? header = null)
+    private async Task<MapGeometry> SeedPinnedMap(ReleaseTrialFixture f, Action<JsonObject>? header = null, bool reprocess = false)
     {
-        var geometry = await SeedMapGeometry(f.Revision, header: header);
+        var geometry = await SeedMapGeometry(f.Revision, header: header, reprocess: reprocess);
         await PinSnapshotGeometry(f.Version, geometry.Glb);
         return geometry;
     }
@@ -216,6 +216,16 @@ public sealed partial class AuthIntegrationTests
             var invalid = await FloorMaps(runtime, storage).GetAsync(i.Owner, i.Web, i.Version, default);
             Assert.Equal("FLOOR_MAP_INVALID", invalid.Error?.Code); Assert.True(invalid.Error!.Errors!.ContainsKey("coordinateTransform"));
         });
+        // A stored artifact may predate the worker validation. The read gate must enforce the web limit too.
+        var oversize = await SeedPinnedMap(i, reprocess: true, header: x => x["floors"] = new JsonArray(
+            Enumerable.Range(0, 129).Select(n => (JsonNode)new JsonObject { ["id"] = $"L{n}", ["elevation"] = n }).ToArray()));
+        storage.Objects[oversize.MapKey!] = FloorMapBytes;
+        await WithFloorMapGate(async runtime =>
+        {
+            var invalid = await FloorMaps(runtime, storage).GetAsync(i.Owner, i.Web, i.Version, default);
+            Assert.Equal("FLOOR_MAP_INVALID", invalid.Error?.Code);
+            Assert.True(invalid.Error!.Errors!.ContainsKey("floors"));
+        });
         Assert.NotEqual(newer.Attempt, mapped.Attempt);
     }
 
@@ -294,6 +304,13 @@ public sealed class FloorMapContractTests
         var noFloors = header.DeepClone().AsObject(); noFloors["floors"] = new JsonArray();
         Assert.Equal((422, "FLOOR_MAP_INVALID"), await Run(Output("Passed", [], noFloors)));
         Assert.Empty(FloorMapContract.Validate(header));
+        var floors = new JsonArray(Enumerable.Range(0, 128)
+            .Select(i => (JsonNode)new JsonObject { ["id"] = $"L{i}", ["elevation"] = i }).ToArray());
+        var limit = header.DeepClone().AsObject();
+        limit["floors"] = floors;
+        Assert.Empty(FloorMapContract.Validate(limit));
+        floors.Add(new JsonObject { ["id"] = "L128", ["elevation"] = 128 });
+        Assert.Equal((422, "FLOOR_MAP_INVALID"), await Run(Output("Passed", [], limit)));
         var bad = header.DeepClone().AsObject(); bad["schema"] = "fet3d.floormap/1"; bad["units"] = "mm"; bad["axis"] = "Z-up"; bad["sourceSha256"] = "ABC"; bad["coordinateTransform"] = new JsonArray(1, 2);
         bad["floors"] = new JsonArray(new JsonObject { ["id"] = "L1", ["elevation"] = 0 }, new JsonObject { ["id"] = "L1", ["elevation"] = "x" });
         Assert.Equal(new[] { "axis", "coordinateTransform", "floors[1].elevation", "floors[1].id", "schema", "sourceSha256", "units" }, FloorMapContract.Validate(bad).Select(x => x.Path).Order());

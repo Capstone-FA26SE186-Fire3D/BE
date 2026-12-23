@@ -67,4 +67,4 @@ Completeness (Spawn/Goal present, `timeLimitSeconds`, `runtimeVersion`, objectiv
 
 ## Trying a saved version (BE#259)
 
-Two optional checks of a saved version, independent of each other and of release: the 2D floor map (`GET /api/scenario-versions/{id}/floor-map`, no build needed) and the 3D trial on the version's QA-passed ReleasePackage (`packageSource: "ReleasePackage"` on playtest prepare). Neither creates a package job. See [organization-2d-map-and-release-trial.md](organization-2d-map-and-release-trial.md).
+Two optional checks of a saved version, independent of each other and of release: the 2D web preview (`GET /api/scenario-versions/{id}/web-preview`, no build needed) and the 3D trial on the version's QA-passed ReleasePackage (playtest prepare; the default for a version with a ReleasePackage build). Neither creates a package job. See [organization-2d-map-and-release-trial.md](organization-2d-map-and-release-trial.md).

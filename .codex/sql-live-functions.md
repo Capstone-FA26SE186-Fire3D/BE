@@ -33,7 +33,7 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 | `platform_cache_invalidation_gate` | `Persistence/Sql/PlatformCacheInvalidation.sql` | `20261014136000_AddPlatformCacheInvalidationConsumer` |
 | `playtest_lifecycle_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `playtest_read_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
-| `playtest_runtime_gate` | `Persistence/Sql/TrainingEventAllowList.sql` | `20261016090000_AddTrainingEventAllowList` |
+| `playtest_runtime_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `processing_dispatch_gate` | `Persistence/Sql/GeometryPull.sql` | `20261019090000_AddGeometryPull` |
 | `processing_geometry_lease_gate` | `Persistence/Sql/GeometryPull.sql` | `20261019090000_AddGeometryPull` |
 | `processing_package_lease_gate` | `Persistence/Sql/PackageBuildPull.sql` | `20261017120000_AddPackageBuildPull` |
@@ -46,8 +46,8 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 | `revision_equipment_gate` | `Persistence/Sql/ExitDoorConfirmation.sql` | `20261016100000_ConfirmExitDoorForIfcExitUnknown` |
 | `revision_style_gate` | `Persistence/Sql/RevisionStyle.sql` | `20261017090000_AddRevisionStyle` |
 | `runtime_catalog_gate` | `Persistence/Sql/RuntimeCatalogAndTrial.sql` | `20261014135000_AddRuntimeCatalogAndTrialAdmin` |
-| `scenario_floor_map_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `scenario_authoring_gate` | `Persistence/Sql/FireInfrastructure.sql` | `20261124110000_FireInfrastructure` |
+| `scenario_web_preview_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `scenario_readiness_gate` | `Persistence/Sql/ExpertAssignmentFixes.sql` | `20261128150000_ExpertAssignmentFixes` |
 | `support_command_gate` | `Persistence/Sql/SupportTicketStatusCounts.sql` | `20261023120000_AddSupportTicketStatusCounts` |
 | `training_list_gate` | `Persistence/Sql/TrainingReleaseList.sql` | `20261012200000_AddTrainingReleaseList` |
@@ -154,6 +154,7 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 | `library_version_representation` | `Persistence/Sql/LearnLibrary.sql` | `20261011130000_AddLearnLibrary` |
 | `mark_payos_navigation_state` | `Billing/PayosCheckout.sql` | `20261002123000_AddPayosCheckoutGates` |
 | `package_runtime_compatible` | `Persistence/Sql/PlaytestLifecycle.sql` | `20261006160000_AddPlaytestLifecycle` |
+| `playtest_default_source` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `playtest_release_candidate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `playtest_state` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `process_payos_inbox` | `Billing/BillingV7UpgradeTopUp.sql` | `20261011110000_AddBillingUpgradeTopUp` |
