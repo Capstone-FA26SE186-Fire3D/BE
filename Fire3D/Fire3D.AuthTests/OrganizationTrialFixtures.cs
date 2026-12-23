@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,21 +14,22 @@ namespace Fire3D.AuthTests;
 // users of any role and the side-effect counters the acceptance criteria ask for (0 jobs for 2D, 0 extra jobs for the 3D trial).
 public sealed partial class AuthIntegrationTests
 {
-    private static readonly byte[] FloorMapBytes = Encoding.UTF8.GetBytes("""{"schemaVersion":"fet3d.floormap/1","floors":[{"id":"L1","walls":[[[0,0],[40,0]]],"doors":[],"stairs":[]},{"id":"L2","walls":[],"doors":[],"stairs":[]}]}""");
+    // A fet3d.map2d/1 file as the Web worker parses it (FE src/features/scenarios/web-preview/grid.ts); opaque to the backend.
+    private static readonly byte[] FloorMapBytes = Encoding.UTF8.GetBytes("""{"schema":"fet3d.map2d/1","units":"m","axis":"Y-up","coordinateTransform":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"floors":[{"id":"L1","elevation":0,"transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"walkable":[{"ifcGlobalId":"1CgvPeHm99LRbpY_m8gkZi","outer":[[0,0],[40,0],[40,25],[0,25]],"holes":[]}],"obstacles":[],"doors":[]},{"id":"L2","elevation":3.5,"transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,3.5,0,1],"walkable":[],"obstacles":[],"doors":[]}],"stairs":[],"issues":[]}""");
     private static readonly string FloorMapSha = Convert.ToHexStringLower(SHA256.HashData(FloorMapBytes));
     private static readonly string FloorMapGlbSha = new('c', 64);
 
-    private sealed record MapGeometry(Guid Job, Guid Attempt, Guid Run, Guid? MapArtifact, string? MapKey);
+    private sealed record MapGeometry(Guid Job, Guid Attempt, Guid Run, Guid? MapArtifact, string? MapKey, Guid Glb);
     private sealed record PackageBuild(Guid Job, Guid Attempt, Guid Run, Guid Artifact);
     private sealed record SideEffects(long Jobs, long Playtests, long PlaytestReceipts, long TrialUnits, long LearnerSessions, long Preparations, long Seats, long Results, long Releases, long Audit);
 
     internal static JsonObject FloorMapHeaderForTests(Guid revision, Guid attempt) => FloorMapHeader(revision, attempt);
     private static JsonObject FloorMapHeader(Guid revision, Guid attempt) => new()
     {
-        ["schemaVersion"] = "fet3d.floormap/1", ["revisionId"] = revision.ToString(), ["geometryAttemptId"] = attempt.ToString(),
-        ["sourceSha256"] = IfcHash, ["glbSha256"] = FloorMapGlbSha, ["units"] = "m", ["upAxis"] = "Y",
-        ["bounds"] = new JsonObject { ["min"] = new JsonArray(0, 0, 0), ["max"] = new JsonArray(40, 7, 25) },
-        ["floors"] = new JsonArray(new JsonObject { ["id"] = "L1", ["name"] = "Tầng 1", ["elevation"] = 0 }, new JsonObject { ["id"] = "L2", ["name"] = "Tầng 2", ["elevation"] = 3.5 }),
+        ["schema"] = "fet3d.map2d/1", ["revisionId"] = revision.ToString(), ["geometryAttemptId"] = attempt.ToString(),
+        ["sourceSha256"] = IfcHash, ["glbSha256"] = FloorMapGlbSha, ["units"] = "m", ["axis"] = "Y-up",
+        ["coordinateTransform"] = new JsonArray(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1),
+        ["floors"] = new JsonArray(new JsonObject { ["id"] = "L1", ["elevation"] = 0 }, new JsonObject { ["id"] = "L2", ["elevation"] = 3.5 }),
         ["generator"] = new JsonObject { ["name"] = "GeometryWorker", ["version"] = "fixture" }
     };
 
@@ -49,7 +50,7 @@ public sealed partial class AuthIntegrationTests
         throw new Xunit.Sdk.XunitException("No delivery for job " + job);
     }
 
-    // Fake Geometry worker: preview_glb plus, when withMap, the optional floor_map (fet3d.floormap/1) registered like Unity#180 would.
+    // Fake Geometry worker: preview_glb plus, when withMap, the optional floor_map (fet3d.map2d/1) registered like Unity#180 would.
     private async Task<MapGeometry> SeedMapGeometry(Guid revision, bool withMap = true, Action<JsonObject>? header = null, bool reprocess = false)
     {
         // Geometry jobs are unique per revision and source hash; to simulate the revision's Geometry being accepted again, the
@@ -72,7 +73,7 @@ public sealed partial class AuthIntegrationTests
             if (withMap)
             {
                 var metadata = FloorMapHeader(revision, attempt); header?.Invoke(metadata);
-                outputs.Add(new { artifactType = "floor_map", objectKey = prefix + "floor_map.json", sha256Hash = FloorMapSha, sizeBytes = (long)FloorMapBytes.Length, schemaVersion = "fet3d.floormap/1", metadata = (JsonNode)metadata, validatorVersion = "fake", outcome = "Passed", issues = Array.Empty<object>() });
+                outputs.Add(new { artifactType = "floor_map", objectKey = prefix + "floor_map.json", sha256Hash = FloorMapSha, sizeBytes = (long)FloorMapBytes.Length, schemaVersion = "fet3d.map2d/1", metadata = (JsonNode)metadata, validatorVersion = "fake", outcome = "Passed", issues = Array.Empty<object>() });
             }
             string? hash = null;
             foreach (var output in outputs)
@@ -84,10 +85,16 @@ public sealed partial class AuthIntegrationTests
             Assert.True(completed.IsSuccess, completed.Error?.Code);
             await store.ExecuteAsync("Ack", delivery.GetProperty("eventKey").GetString(), delivery.GetProperty("leaseToken").GetGuid(), claimed.Value.GetProperty("receiptId").GetGuid(), default);
             var map = withMap ? (Guid?)(await ScalarAsync($"SELECT id FROM revision_artifacts WHERE attempt_id='{attempt}' AND artifact_type='floor_map'")) : null;
-            result = new(job, attempt, completed.Value.GetProperty("validationRunId").GetGuid(), map, withMap ? prefix + "floor_map.json" : null);
+            var glb = (Guid)(await ScalarAsync($"SELECT id FROM revision_artifacts WHERE attempt_id='{attempt}' AND artifact_type='preview_glb'"))!;
+            result = new(job, attempt, completed.Value.GetProperty("validationRunId").GetGuid(), map, withMap ? prefix + "floor_map.json" : null, glb);
         });
         return result!;
     }
+
+    // A saved fet3d.editor/1 version pins the GLB it was placed on (stateSnapshot.geometry); the legacy fixture snapshot has none, so the
+    // pin is written directly (immutability trigger off for this fixture only), as an editor save on that Geometry result would.
+    private async Task PinSnapshotGeometry(Guid version, Guid glb, string sha = "") =>
+        await ExecuteAsync($"SET session_replication_role=replica;UPDATE scenario_versions SET state_snapshot=state_snapshot||jsonb_build_object('geometry',jsonb_build_object('artifactId','{glb}','sha256Hash','{(sha == "" ? FloorMapGlbSha : sha)}')) WHERE id='{version}';RESET session_replication_role");
 
     // Another package build of an existing saved version (a rebuild): the build target is part of the job input, so a new target is a new job.
     private async Task<PackageBuild> BuildPackage(Guid owner, Guid version, string kind, string target, bool blocker = false)

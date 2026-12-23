@@ -44,11 +44,14 @@ public sealed partial class AuthIntegrationTests
             var ready = (await store.AvailabilityAsync(f.Owner, f.Web, f.Scenario, f.Version, default, "ReleasePackage")).Value!;
             Assert.Equal(("ReleasePackage", true, true), (ready.PackageSource, ready.PackageReady, ready.CanCreate));
             Assert.Equal((true, (string?)null, f.Artifact, packageHash), (ready.ReleasePackage!.Ready, ready.ReleasePackage.Code, ready.ReleasePackage.ArtifactId!.Value, ready.ReleasePackage.PackageHash));
-            // The legacy source is unchanged: this version has no PlaytestPackage, and prepare never falls back to the release build.
-            var legacy = (await store.AvailabilityAsync(f.Owner, f.Web, f.Scenario, f.Version, default)).Value!;
+            // FE#325 sends no packageSource: a saved version that has a ReleasePackage build is checked on that build.
+            var fe = (await store.AvailabilityAsync(f.Owner, f.Web, f.Scenario, f.Version, default)).Value!;
+            Assert.Equal(("ReleasePackage", true, true), (fe.PackageSource, fe.PackageReady, fe.CanCreate));
+            // Asking explicitly for the legacy source still checks only PlaytestPackage builds (none here); no fallback either way.
+            var legacy = (await store.AvailabilityAsync(f.Owner, f.Web, f.Scenario, f.Version, default, "PlaytestPackage")).Value!;
             Assert.Equal(("PlaytestPackage", false), (legacy.PackageSource, legacy.PackageReady));
             Assert.Contains("PLAYTEST_PACKAGE_REQUIRED", legacy.Blockers); Assert.True(legacy.ReleasePackage!.Ready);
-            Assert.Equal("PLAYTEST_PACKAGE_REQUIRED", (await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, new(f.Revision, ScenarioVersionId: f.Version), "trial-legacy", default)).Error?.Code);
+            Assert.Equal("PLAYTEST_PACKAGE_REQUIRED", (await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, new(f.Revision, ScenarioVersionId: f.Version, PackageSource: "PlaytestPackage"), "trial-legacy", default)).Error?.Code);
             Assert.Equal("VALIDATION_ERROR", (await store.AvailabilityAsync(f.Owner, f.Web, f.Scenario, f.Version, default, "Latest")).Error?.Code);
             var draft = (Guid)(await ScalarAsync($"SELECT id FROM scenario_drafts WHERE scenario_id='{f.Scenario}'"))!;
             Assert.Equal("VALIDATION_ERROR", (await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, new(f.Revision, ScenarioDraftId: draft, PackageSource: "ReleasePackage"), "trial-draft", default)).Error?.Code);
@@ -99,6 +102,9 @@ public sealed partial class AuthIntegrationTests
             // Failed QA: the build exists but is never trialled.
             Assert.Equal("PLAYTEST_PACKAGE_QA_NOT_PASSED", (await store.PrepareAsync(failed.Owner, failed.Web, failed.Building, failed.Scenario, ReleaseTrial(failed), "qa-failed", default)).Error?.Code);
             Assert.Equal(new[] { "PLAYTEST_PACKAGE_QA_NOT_PASSED" }, (await store.AvailabilityAsync(failed.Owner, failed.Web, failed.Scenario, failed.Version, default, "ReleasePackage")).Value!.Blockers);
+            // FE#325 (no packageSource) gets the same refusal: a version with a ReleasePackage build never falls back to PlaytestPackage.
+            Assert.Equal("PLAYTEST_PACKAGE_QA_NOT_PASSED", (await store.PrepareAsync(failed.Owner, failed.Web, failed.Building, failed.Scenario, new(failed.Revision, ScenarioVersionId: failed.Version), "qa-failed-fe", default)).Error?.Code);
+            Assert.Equal(new[] { "PLAYTEST_PACKAGE_QA_NOT_PASSED" }, (await store.AvailabilityAsync(failed.Owner, failed.Web, failed.Scenario, failed.Version, default)).Value!.Blockers);
 
             var old = (await store.PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, ReleaseTrial(f), "old-pin", default)).Value!;
             Assert.Equal(f.Artifact, old.ArtifactId);

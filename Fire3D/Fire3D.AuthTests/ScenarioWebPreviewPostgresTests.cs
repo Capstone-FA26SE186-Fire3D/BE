@@ -17,14 +17,15 @@ using Xunit;
 
 namespace Fire3D.AuthTests;
 
-// BE#259 / FE#324: the standalone 2D floor map of a saved scenario version. Rights, saved version and map provenance are checked on
-// every call; reading, retrying or replaying creates no job, playtest, Trial unit, seat, score, receipt or audit row.
+// BE#259 / FE#325 (FE#324): the 2D web preview ticket of a saved scenario version. Rights, saved version, the version's pinned GLB and
+// the map provenance are checked on every call; reading, retrying or replaying creates no job, playtest, Trial unit, seat, score,
+// receipt or audit row.
 public sealed partial class AuthIntegrationTests
 {
     private async Task WithFloorMapGate(Func<string, Task> action)
     {
-        var login = "floor_map_" + Guid.NewGuid().ToString("N");
-        await ExecuteAsync($"CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{RuntimeTestPassword}';GRANT USAGE ON SCHEMA public TO {login};GRANT EXECUTE ON FUNCTION scenario_floor_map_gate(uuid,uuid,uuid),playtest_lifecycle_gate(text,uuid,uuid,uuid,uuid,jsonb,text) TO {login}");
+        var login = "web_preview_" + Guid.NewGuid().ToString("N");
+        await ExecuteAsync($"CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{RuntimeTestPassword}';GRANT USAGE ON SCHEMA public TO {login};GRANT EXECUTE ON FUNCTION scenario_web_preview_gate(uuid,uuid,uuid),playtest_lifecycle_gate(text,uuid,uuid,uuid,uuid,jsonb,text) TO {login}");
         try { await action(new NpgsqlConnectionStringBuilder(testConnection) { Username = login, Pooling = false }.ConnectionString); }
         finally
         {
@@ -55,12 +56,21 @@ public sealed partial class AuthIntegrationTests
         return new(new ScenarioFloorMapStore(db), storage);
     }
 
+    // Geometry with a map whose GLB the saved version pins, as on a version saved after the IFC was processed.
+    private async Task<MapGeometry> SeedPinnedMap(ReleaseTrialFixture f, Action<JsonObject>? header = null)
+    {
+        var geometry = await SeedMapGeometry(f.Revision, header: header);
+        await PinSnapshotGeometry(f.Version, geometry.Glb);
+        return geometry;
+    }
+
     [PostgresFact]
-    public async Task Floor_map_returns_the_saved_snapshot_and_verified_map_without_side_effects()
+    public async Task Web_preview_returns_the_ticket_of_the_saved_version_without_side_effects()
     {
         var f = await SeedReleaseTrial();
         var second = await SnapshotSecondVersion(f.Owner, f.Scenario);
-        var geometry = await SeedMapGeometry(f.Revision);
+        var geometry = await SeedPinnedMap(f);
+        await PinSnapshotGeometry(second, geometry.Glb);
         var storage = new FakePackageStorage(); storage.Objects[geometry.MapKey!] = FloorMapBytes;
         var before = await CountSideEffects(f.Revision);
         await WithFloorMapGate(async runtime =>
@@ -68,32 +78,35 @@ public sealed partial class AuthIntegrationTests
             var maps = FloorMaps(runtime, storage);
             var first = await maps.GetAsync(f.Owner, f.Web, f.Version, default);
             Assert.True(first.IsSuccess, first.Error?.Code);
-            var view = first.Value!;
-            Assert.Equal((f.Version, f.Revision, f.Building, f.Scenario, true), (view.ScenarioVersionId, view.RevisionId, view.BuildingId, view.ScenarioId, view.LayoutCheckOnly));
-            Assert.Equal((geometry.MapArtifact!.Value, geometry.Attempt, FloorMapSha, (long)FloorMapBytes.Length, "fet3d.floormap/1"), (view.Map.ArtifactId, view.Map.GeometryAttemptId, view.Map.Sha256, view.Map.SizeBytes, view.Map.SchemaVersion));
-            Assert.Equal($"https://s3.test/{geometry.MapKey}", view.Map.Url);
-            Assert.InRange(view.Map.ExpiresAt - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
-            Assert.Equal(FloorMapGlbSha, view.Glb.Sha256);
-            Assert.Equal(2, view.Map.Metadata.GetProperty("floors").GetArrayLength());
-            Assert.True(JsonNode.DeepEquals(JsonNode.Parse((string)(await ScalarAsync($"SELECT state_snapshot::text FROM scenario_versions WHERE id='{f.Version}'"))!), JsonNode.Parse(view.Snapshot.GetRawText())));
-            Assert.Equal(await ScalarAsync($"SELECT scenario_hash FROM scenario_versions WHERE id='{f.Version}'"), view.ScenarioHash);
-            // Shared IFC: another saved version of the same revision gets its own snapshot with the same map.
+            var t = first.Value!;
+            // Identity fields equal what FE reads from the version detail: scenarioHash, revisionId, stateSnapshot.geometry.
+            var snapshot = JsonNode.Parse((string)(await ScalarAsync($"SELECT state_snapshot::text FROM scenario_versions WHERE id='{f.Version}'"))!)!;
+            Assert.Equal((f.Version, f.Revision, await ScalarAsync($"SELECT scenario_hash FROM scenario_versions WHERE id='{f.Version}'")), (t.ScenarioVersionId, t.RevisionId, (object?)t.ScenarioHash));
+            Assert.Equal((snapshot["geometry"]!["artifactId"]!.GetValue<string>(), snapshot["geometry"]!["sha256Hash"]!.GetValue<string>()), (t.GeometryArtifactId.ToString(), t.GeometrySha256));
+            Assert.Equal((geometry.Glb, FloorMapGlbSha, IfcHash, geometry.Attempt), (t.GeometryArtifactId, t.GeometrySha256, t.SourceSha256, t.AttemptId));
+            Assert.Equal((geometry.MapArtifact!.Value, FloorMapSha, (long)FloorMapBytes.Length), (t.MapArtifactId, t.MapSha256, t.SizeBytes));
+            Assert.Equal($"https://s3.test/{geometry.MapKey}", t.Url);
+            Assert.Equal(FloorMapBytes, storage.Objects[geometry.MapKey!]);
+            // Shared IFC: another saved version of the same revision gets its own hash with the same map.
             var other = (await maps.GetAsync(f.Owner, f.Web, second, default)).Value!;
-            Assert.Equal(view.Map.ArtifactId, other.Map.ArtifactId);
-            Assert.NotEqual(view.ScenarioHash, other.ScenarioHash);
-            Assert.Equal(75, other.Snapshot.GetProperty("scoringConfig").GetProperty("timeLimitSeconds").GetInt32());
-            // Retry and replay are plain reads with a fresh URL.
-            for (var i = 0; i < 3; i++) Assert.True((await maps.GetAsync(f.Owner, f.Mobile, f.Version, default)).IsSuccess);
+            Assert.Equal(t.MapArtifactId, other.MapArtifactId);
+            Assert.NotEqual(t.ScenarioHash, other.ScenarioHash);
+            // Retry and replay are plain reads with the same identity.
+            for (var i = 0; i < 3; i++)
+            {
+                var again = (await maps.GetAsync(f.Owner, f.Mobile, f.Version, default)).Value!;
+                Assert.Equal(t with { Url = again.Url }, again);
+            }
         });
         var after = await CountSideEffects(f.Revision);
         Assert.Equal(before, after);
     }
 
     [PostgresFact]
-    public async Task Floor_map_refuses_wrong_role_tenant_version_lost_rights_and_bad_bytes()
+    public async Task Web_preview_refuses_wrong_role_tenant_version_lost_rights_and_bad_bytes()
     {
         var f = await SeedReleaseTrial();
-        var geometry = await SeedMapGeometry(f.Revision);
+        var geometry = await SeedPinnedMap(f);
         var org = (Guid)(await ScalarAsync($"SELECT organization_id FROM buildings WHERE id='{f.Building}'"))!;
         var trainee = await SeedRoleUser("Trainee"); var expert = await SeedRoleUser("FireSafetyExpert");
         var stranger = await SeedAiTenant(); var adminFamily = await SeedPlaytestFamily(adminId);
@@ -140,17 +153,19 @@ public sealed partial class AuthIntegrationTests
     }
 
     [PostgresFact]
-    public async Task Floor_map_follows_the_accepted_geometry_and_never_blocks_the_3d_trial()
+    public async Task Web_preview_follows_the_pinned_accepted_geometry_and_never_blocks_the_3d_trial()
     {
         // Older worker: Geometry without floor_map. 2D is unavailable, the Android trial on the release package still works.
         var f = await SeedReleaseTrial();
         var plain = await SeedMapGeometry(f.Revision, withMap: false);
+        await PinSnapshotGeometry(f.Version, plain.Glb);
         await GeometryBeforePackage(plain.Attempt, f.Artifact);
         var storage = new FakePackageStorage();
         await WithFloorMapGate(async runtime =>
         {
             var missing = await FloorMaps(runtime, storage).GetAsync(f.Owner, f.Web, f.Version, default);
             Assert.Equal(("FLOOR_MAP_NOT_AVAILABLE", 409), (missing.Error?.Code, missing.Error?.Status));
+            Assert.True(missing.Error!.Errors!.ContainsKey("floorMap"));
             await using var db = BuildingContext(runtime);
             var trial = await new PlaytestLifecycle(db, Options.Create(HandoffOptions)).PrepareAsync(f.Owner, f.Web, f.Building, f.Scenario, ReleaseTrial(f), "no-map-trial", default);
             Assert.True(trial.IsSuccess, trial.Error?.Code);
@@ -158,15 +173,33 @@ public sealed partial class AuthIntegrationTests
 
         // Re-processed revision: the newer accepted attempt has no map, so the older map is not served (no fallback).
         var g = await SeedReleaseTrial();
-        var mapped = await SeedMapGeometry(g.Revision);
+        var mapped = await SeedPinnedMap(g);
         storage.Objects[mapped.MapKey!] = FloorMapBytes;
         await WithFloorMapGate(async runtime => Assert.True((await FloorMaps(runtime, storage).GetAsync(g.Owner, g.Web, g.Version, default)).IsSuccess));
-        await SeedMapGeometry(g.Revision, withMap: false, reprocess: true);
+        var newer = await SeedMapGeometry(g.Revision, withMap: false, reprocess: true);
         await WithFloorMapGate(async runtime => Assert.Equal("FLOOR_MAP_NOT_AVAILABLE", (await FloorMaps(runtime, storage).GetAsync(g.Owner, g.Web, g.Version, default)).Error?.Code));
+
+        // A version saved on an older Geometry result (or a legacy snapshot without geometry) is not mixed with the newer map.
+        var k = await SeedReleaseTrial();
+        var legacy = await SeedMapGeometry(k.Revision);
+        storage.Objects[legacy.MapKey!] = FloorMapBytes;
+        await WithFloorMapGate(async runtime =>
+        {
+            var unpinned = await FloorMaps(runtime, storage).GetAsync(k.Owner, k.Web, k.Version, default);
+            Assert.Equal("FLOOR_MAP_NOT_AVAILABLE", unpinned.Error?.Code); Assert.True(unpinned.Error!.Errors!.ContainsKey("geometry"));
+        });
+        var reprocessed = await SeedMapGeometry(k.Revision, reprocess: true);
+        storage.Objects[reprocessed.MapKey!] = FloorMapBytes;
+        await PinSnapshotGeometry(k.Version, legacy.Glb);
+        await WithFloorMapGate(async runtime =>
+        {
+            var stale = await FloorMaps(runtime, storage).GetAsync(k.Owner, k.Web, k.Version, default);
+            Assert.Equal("FLOOR_MAP_NOT_AVAILABLE", stale.Error?.Code); Assert.True(stale.Error!.Errors!.ContainsKey("geometry"));
+        });
 
         // A header that names another revision, attempt, IFC source or GLB is refused with the fields that differ.
         var h = await SeedReleaseTrial();
-        var wrong = await SeedMapGeometry(h.Revision, header: x => { x["revisionId"] = Guid.NewGuid().ToString(); x["glbSha256"] = new string('d', 64); x["sourceSha256"] = new string('e', 64); x["geometryAttemptId"] = Guid.NewGuid().ToString(); });
+        var wrong = await SeedPinnedMap(h, header: x => { x["revisionId"] = Guid.NewGuid().ToString(); x["glbSha256"] = new string('d', 64); x["sourceSha256"] = new string('e', 64); x["geometryAttemptId"] = Guid.NewGuid().ToString(); });
         storage.Objects[wrong.MapKey!] = FloorMapBytes;
         await WithFloorMapGate(async runtime =>
         {
@@ -174,22 +207,27 @@ public sealed partial class AuthIntegrationTests
             Assert.Equal("FLOOR_MAP_INVALID", invalid.Error?.Code);
             Assert.Equal(new[] { "geometryAttemptId", "glbSha256", "revisionId", "sourceSha256" }, invalid.Error!.Errors!.Keys.Order());
         });
-        // Header dimensions are checked again on read (bounds without area).
+        // The full header rules run again on read (a bad coordinate transform).
         var i = await SeedReleaseTrial();
-        var flat = await SeedMapGeometry(i.Revision, header: x => x["bounds"] = new JsonObject { ["min"] = new JsonArray(0, 0, 0), ["max"] = new JsonArray(0, 3, 0) });
+        var flat = await SeedPinnedMap(i, header: x => x["coordinateTransform"] = new JsonArray(1, 0, 0));
         storage.Objects[flat.MapKey!] = FloorMapBytes;
-        await WithFloorMapGate(async runtime => Assert.Equal("FLOOR_MAP_INVALID", (await FloorMaps(runtime, storage).GetAsync(i.Owner, i.Web, i.Version, default)).Error?.Code));
+        await WithFloorMapGate(async runtime =>
+        {
+            var invalid = await FloorMaps(runtime, storage).GetAsync(i.Owner, i.Web, i.Version, default);
+            Assert.Equal("FLOOR_MAP_INVALID", invalid.Error?.Code); Assert.True(invalid.Error!.Errors!.ContainsKey("coordinateTransform"));
+        });
+        Assert.NotEqual(newer.Attempt, mapped.Attempt);
     }
 
     [PostgresFact]
-    public async Task Floor_map_HTTP_route_checks_role_and_returns_no_store_map()
+    public async Task Web_preview_HTTP_route_checks_role_and_returns_the_FE_ticket()
     {
         var f = await SeedReleaseTrial();
-        var geometry = await SeedMapGeometry(f.Revision);
+        var geometry = await SeedPinnedMap(f);
         var storage = new FakePackageStorage(); storage.Objects[geometry.MapKey!] = FloorMapBytes;
         var org = (Guid)(await ScalarAsync($"SELECT organization_id FROM buildings WHERE id='{f.Building}'"))!;
         using var host = factory!.WithWebHostBuilder(web => web.ConfigureTestServices(services => { services.RemoveAll<IPackageStorage>(); services.AddSingleton<IPackageStorage>(storage); }));
-        var path = $"/api/scenario-versions/{f.Version}/floor-map";
+        var path = $"/api/scenario-versions/{f.Version}/web-preview";
         using var anonymous = host.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path)).StatusCode);
         using var admin = host.CreateClient(); admin.DefaultRequestHeaders.Authorization = new("Bearer", (await LoginAsync()).AccessToken);
@@ -215,13 +253,18 @@ public sealed partial class AuthIntegrationTests
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         Assert.Contains("no-store", ok.Headers.CacheControl!.ToString());
         var body = (await ok.Content.ReadFromJsonAsync<JsonObject>())!;
-        Assert.Equal((f.Version.ToString(), FloorMapSha, true), (body["scenarioVersionId"]!.GetValue<string>(), body["map"]!["sha256"]!.GetValue<string>(), body["layoutCheckOnly"]!.GetValue<bool>()));
-        Assert.StartsWith("https://s3.test/", body["map"]!["url"]!.GetValue<string>());
-        Assert.Null(body["map"]!["objectKey"]);
-        Assert.NotNull(body["snapshot"]!["scoringConfig"]);
+        // Exactly the FE Ticket (src/features/scenarios/web-preview/load.ts): no storage key or other field.
+        Assert.Equal(new[] { "attemptId", "geometryArtifactId", "geometrySha256", "mapArtifactId", "mapSha256", "revisionId", "scenarioHash", "scenarioVersionId", "sizeBytes", "sourceSha256", "url" }, body.Select(x => x.Key).Order());
+        Assert.Equal((f.Version.ToString(), FloorMapSha, (long)FloorMapBytes.Length, geometry.Glb.ToString()), (body["scenarioVersionId"]!.GetValue<string>(), body["mapSha256"]!.GetValue<string>(), body["sizeBytes"]!.GetValue<long>(), body["geometryArtifactId"]!.GetValue<string>()));
+        Assert.StartsWith("https://s3.test/", body["url"]!.GetValue<string>());
+        // The version detail FE compares against carries the same scenarioHash, revisionId and stateSnapshot.geometry.
+        var detail = (await user.GetFromJsonAsync<JsonObject>($"/api/scenario-versions/{f.Version}"))!;
+        Assert.Equal((detail["scenarioHash"]!.GetValue<string>(), detail["revisionId"]!.GetValue<string>(), detail["stateSnapshot"]!["geometry"]!["artifactId"]!.GetValue<string>(), detail["stateSnapshot"]!["geometry"]!["sha256Hash"]!.GetValue<string>()),
+            (body["scenarioHash"]!.GetValue<string>(), body["revisionId"]!.GetValue<string>(), body["geometryArtifactId"]!.GetValue<string>(), body["geometrySha256"]!.GetValue<string>()));
         Assert.Equal(jobs, await ScalarAsync($"SELECT count(*) FROM processing_jobs WHERE revision_id='{f.Revision}'"));
-        var unsaved = await user.GetAsync($"/api/scenario-versions/{Guid.NewGuid()}/floor-map");
-        Assert.Equal(HttpStatusCode.NotFound, unsaved.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync($"/api/scenario-versions/{Guid.NewGuid()}/web-preview")).StatusCode);
+        // The earlier floor-map draft route is gone: one contract only.
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync($"/api/scenario-versions/{f.Version}/floor-map")).StatusCode);
     }
 }
 
@@ -229,10 +272,10 @@ public sealed partial class AuthIntegrationTests
 public sealed class FloorMapContractTests
 {
     [Fact]
-    public async Task Floor_map_worker_output_must_pass_and_satisfy_the_header_contract()
+    public async Task Floor_map_worker_output_must_pass_and_satisfy_the_map2d_header_contract()
     {
         var controller = new ProcessingWorkerController(ResetProxy.For<IProcessingWorkerGate>((_, _) => throw new Exception("Invalid output must not reach the gate")), Options.Create(new ProcessingWorkerOptions())) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
-        JsonElement Output(string outcome, object[] issues, JsonObject header, string schema = "fet3d.floormap/1", long size = 1000) => JsonSerializer.SerializeToElement(new
+        JsonElement Output(string outcome, object[] issues, JsonObject header, string schema = "fet3d.map2d/1", long size = 1000) => JsonSerializer.SerializeToElement(new
         {
             attemptId = Guid.NewGuid(), leaseToken = Guid.NewGuid(),
             output = new { artifactType = "floor_map", objectKey = "worker-output/x/floor_map.json", sha256Hash = new string('a', 64), sizeBytes = size, schemaVersion = schema, metadata = header, validatorVersion = "v", outcome, issues }
@@ -246,12 +289,13 @@ public sealed class FloorMapContractTests
         // A failed export is omitted, never registered: one Failed output would fail the whole Geometry run.
         Assert.Equal((422, "FLOOR_MAP_OUTCOME_INVALID"), await Run(Output("Failed", [], header)));
         Assert.Equal((422, "FLOOR_MAP_OUTCOME_INVALID"), await Run(Output("Passed", [new { severity = "Error", code = "MAP_STAIRS", message = "Stair link missing" }], header)));
-        Assert.Equal((422, "FLOOR_MAP_INVALID"), await Run(Output("Passed", [], header, schema: "fet3d.floormap/2")));
+        Assert.Equal((422, "FLOOR_MAP_INVALID"), await Run(Output("Passed", [], header, schema: "fet3d.floormap/1")));
         Assert.Equal((422, "FLOOR_MAP_INVALID"), await Run(Output("Passed", [], header, size: 97L * 1024 * 1024)));
         var noFloors = header.DeepClone().AsObject(); noFloors["floors"] = new JsonArray();
         Assert.Equal((422, "FLOOR_MAP_INVALID"), await Run(Output("Passed", [], noFloors)));
         Assert.Empty(FloorMapContract.Validate(header));
-        var bad = header.DeepClone().AsObject(); bad["units"] = "mm"; bad["upAxis"] = "Z"; bad["sourceSha256"] = "ABC"; bad["floors"] = new JsonArray(new JsonObject { ["id"] = "L1", ["elevation"] = 0 }, new JsonObject { ["id"] = "L1", ["elevation"] = "x" });
-        Assert.Equal(new[] { "floors[1].elevation", "floors[1].id", "sourceSha256", "units", "upAxis" }, FloorMapContract.Validate(bad).Select(x => x.Path).Order());
+        var bad = header.DeepClone().AsObject(); bad["schema"] = "fet3d.floormap/1"; bad["units"] = "mm"; bad["axis"] = "Z-up"; bad["sourceSha256"] = "ABC"; bad["coordinateTransform"] = new JsonArray(1, 2);
+        bad["floors"] = new JsonArray(new JsonObject { ["id"] = "L1", ["elevation"] = 0 }, new JsonObject { ["id"] = "L1", ["elevation"] = "x" });
+        Assert.Equal(new[] { "axis", "coordinateTransform", "floors[1].elevation", "floors[1].id", "schema", "sourceSha256", "units" }, FloorMapContract.Validate(bad).Select(x => x.Path).Order());
     }
 }

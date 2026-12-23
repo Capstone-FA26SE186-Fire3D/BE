@@ -7,14 +7,17 @@
 --   unity_package and manifest outputs with matching contract fields, and be built after the revision's accepted Geometry attempt.
 --   There is no fallback to an older or other package, and no client-supplied package id is accepted.
 -- * playtest_lifecycle_gate: body of PlaytestRuntime.sql (20261011100000_AddPlaytestRuntime). Prepare accepts packageSource
---   (PlaytestPackage by default, or ReleasePackage with a saved scenarioVersionId); Start rechecks a ReleasePackage pin against the
---   current candidate before any entitlement lock or Trial unit (PLAYTEST_PACKAGE_STALE). The prepare audit row records the package.
+--   (PlaytestPackage or ReleasePackage). Without it (FE#325 sends none) a saved version that has a ReleasePackage build or a release
+--   uses ReleasePackage; a draft, or a version with no ReleasePackage build at all, keeps the legacy PlaytestPackage path. Start
+--   rechecks a ReleasePackage pin against the current candidate before any entitlement lock or Trial unit (PLAYTEST_PACKAGE_STALE).
+--   The prepare audit row records the package.
 -- * playtest_state: body of PlaytestStateFlags.sql (20261020090000_FixPlaytestStateFlags) plus package.packageSource.
--- * playtest_read_gate: body of PlaytestReads.sql (20261014131000_AddPlaytestReads); Availability accepts packageSource and reports the
---   release candidate (releasePackage) with the code Prepare would answer.
--- * scenario_floor_map_gate (new, read only): OrganizationUser of the Building's organization reads the floor_map artifact of the
---   revision's accepted Geometry attempt together with the saved version snapshot. It writes nothing: no job, playtest, Trial unit,
---   seat, score, receipt or audit row.
+-- * playtest_read_gate: body of PlaytestReads.sql (20261014131000_AddPlaytestReads); Availability accepts packageSource (same default
+--   as Prepare) and reports the release candidate (releasePackage) with the code Prepare would answer.
+-- * playtest_default_source(version): the package source Prepare and Availability use when the client sends none.
+-- * scenario_web_preview_gate (new, read only, FE#325 GET /api/scenario-versions/{id}/web-preview): OrganizationUser of the
+--   Building's organization reads the floor_map artifact (fet3d.map2d/1) of the revision's accepted Geometry attempt; the saved
+--   version must pin that attempt's GLB. It writes nothing: no job, playtest, Trial unit, seat, score, receipt or audit row.
 -- CREATE OR REPLACE keeps owner and grants of the replaced functions; the footer restates them.
 CREATE TEMP TABLE org_floor_map_trial_permissions(original_set boolean,original_inherit boolean,changed boolean,had_create boolean) ON COMMIT DROP;
 DO $$ DECLARE os boolean;oi boolean;c boolean;BEGIN
@@ -82,6 +85,16 @@ BEGIN
   'packageHash',a.sha256_hash,'manifestHash',m.sha256_hash,'buildTarget',a.metadata->>'buildTarget','releaseId',rel.id,'releaseStatus',rel.status::text);
 END $$;
 
+-- FE#325 prepares a saved version without packageSource. A version with any ReleasePackage build or a release is trialled on the
+-- ReleasePackage (strict, no fallback to a PlaytestPackage); only a version that never had one keeps the legacy PlaytestPackage path.
+CREATE FUNCTION playtest_default_source(p_version uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM scenario_versions v WHERE v.id=p_version AND (
+   EXISTS(SELECT 1 FROM processing_jobs j WHERE j.scenario_version_id=v.id AND j.revision_id=v.revision_id AND j.kind='ReleasePackage')
+   OR EXISTS(SELECT 1 FROM releases r WHERE r.scenario_version_id=v.id AND r.revision_id=v.revision_id)))
+  THEN 'ReleasePackage' ELSE 'PlaytestPackage' END
+$$;
+
 -- Copied from PlaytestRuntime.sql; changes marked BE#259.
 CREATE OR REPLACE FUNCTION playtest_lifecycle_gate(p_action text,p_actor uuid,p_family uuid,p_resource uuid,p_building uuid,p_input jsonb,p_key text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
@@ -111,8 +124,8 @@ BEGIN
  END IF;
  IF p_action='Prepare' THEN
   IF ((p_input->>'scenarioDraftId') IS NULL)=((p_input->>'scenarioVersionId') IS NULL) THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',400,'errors',jsonb_build_object('scenarioVersionId',jsonb_build_array('Select exactly one draft or version.')));END IF;
-  -- BE#259: PlaytestPackage (default, legacy builds) or the QA-passed ReleasePackage of a saved version; never a client package id.
-  src:=COALESCE(p_input->>'packageSource','PlaytestPackage');
+  -- BE#259: PlaytestPackage (legacy builds) or the QA-passed ReleasePackage of a saved version; never a client package id.
+  src:=p_input->>'packageSource';
   IF src NOT IN('PlaytestPackage','ReleasePackage') THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',400,'errors',jsonb_build_object('packageSource',jsonb_build_array('Use PlaytestPackage or ReleasePackage.')));END IF;
   IF src='ReleasePackage' AND p_input->>'scenarioDraftId' IS NOT NULL THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',400,'errors',jsonb_build_object('scenarioVersionId',jsonb_build_array('A ReleasePackage trial needs a saved scenarioVersionId.')));END IF;
   IF p_input->>'scenarioDraftId' IS NOT NULL THEN
@@ -122,6 +135,7 @@ BEGIN
    IF v.id IS NULL THEN RETURN jsonb_build_object('code','DRAFT_SNAPSHOT_REQUIRED','status',409);END IF;
   ELSE SELECT * INTO v FROM scenario_versions WHERE id=(p_input->>'scenarioVersionId')::uuid AND scenario_id=s.id AND revision_id=(p_input->>'revisionId')::uuid;END IF;
   IF v.id IS NULL OR v.state_snapshot IS NULL THEN RETURN jsonb_build_object('code','NOT_FOUND','status',404);END IF;
+  IF src IS NULL THEN src:=CASE WHEN d.id IS NOT NULL THEN 'PlaytestPackage' ELSE playtest_default_source(v.id) END;END IF;
   IF src='ReleasePackage' THEN
    cand:=playtest_release_candidate(v.id);
    IF cand->>'code'<>'OK' THEN RETURN cand;END IF;
@@ -258,7 +272,7 @@ BEGIN
    JOIN scenario_versions sv ON sv.id=ps.scenario_version_id LEFT JOIN playtest_runtime_state r ON r.playtest_id=ps.id),'[]') INTO total,result;
   RETURN jsonb_build_object('code','OK','result',jsonb_build_object('items',result,'total',total,'page',page,'pageSize',size));
  END IF;
- src:=COALESCE(p_input->>'packageSource','PlaytestPackage');
+ src:=COALESCE(p_input->>'packageSource',CASE WHEN v.id IS NULL THEN 'PlaytestPackage' ELSE playtest_default_source(v.id) END);
  IF src NOT IN('PlaytestPackage','ReleasePackage') THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',400,'errors',jsonb_build_object('packageSource',jsonb_build_array('Use PlaytestPackage or ReleasePackage.')));END IF;
  -- Availability mirrors start: a paid BuildingService entitlement in its window, otherwise a Trial with playtest units left.
  -- It is advisory only; start still rechecks everything under its locks.
@@ -296,10 +310,11 @@ BEGIN
    'buildTarget',cand->'buildTarget','releaseId',cand->'releaseId') END));
 END $$;
 
--- 2D floor map (Unity#180 Geometry worker output floor_map, schema fet3d.floormap/1). Read only: the map belongs to the revision's
--- accepted Geometry attempt (never an older attempt), its header must name that revision, attempt, IFC source hash and the GLB of the
--- same attempt; the API then checks size and SHA-256 in storage and signs a short GET URL. Any job or build state is irrelevant.
-CREATE FUNCTION scenario_floor_map_gate(p_actor uuid,p_family uuid,p_version uuid) RETURNS jsonb
+-- 2D web preview (FE#325, Unity#180 Geometry worker output floor_map with schema fet3d.map2d/1). Read only: the map belongs to the
+-- revision's accepted Geometry attempt (never an older attempt) and the saved version must pin that attempt's GLB (FE compares
+-- geometryArtifactId and geometrySha256 with stateSnapshot.geometry). Its header must name that revision, attempt, IFC source hash and
+-- the GLB of the same attempt; the API then checks size and SHA-256 in storage and signs a short GET URL. Job or build state is irrelevant.
+CREATE FUNCTION scenario_web_preview_gate(p_actor uuid,p_family uuid,p_version uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 DECLARE actor users;v scenario_versions;s scenarios;b buildings;g uuid;gj processing_jobs;src source_documents;map revision_artifacts;glb revision_artifacts;
  md jsonb;errs jsonb:='{}';
@@ -319,34 +334,36 @@ BEGIN
  SELECT j.* INTO gj FROM processing_jobs j JOIN processing_job_attempts pa ON pa.processing_job_id=j.id WHERE pa.id=g;
  SELECT * INTO src FROM source_documents WHERE id=gj.source_document_id AND revision_id=v.revision_id;
  SELECT * INTO map FROM revision_artifacts WHERE revision_id=v.revision_id AND job_id=gj.id AND attempt_id=g AND artifact_type='floor_map' ORDER BY created_at DESC,id DESC LIMIT 1;
- IF map.id IS NULL THEN RETURN jsonb_build_object('code','FLOOR_MAP_NOT_AVAILABLE','status',409,'errors',jsonb_build_object('floorMap',jsonb_build_array('The accepted Geometry result has no 2D floor map (older worker or map export skipped).')));END IF;
+ IF map.id IS NULL THEN RETURN jsonb_build_object('code','FLOOR_MAP_NOT_AVAILABLE','status',409,'errors',jsonb_build_object('floorMap',jsonb_build_array('The accepted Geometry result has no 2D map (older worker or map export skipped).')));END IF;
  SELECT * INTO glb FROM revision_artifacts WHERE revision_id=v.revision_id AND job_id=gj.id AND attempt_id=g AND artifact_type='preview_glb' ORDER BY created_at DESC,id DESC LIMIT 1;
+ -- The saved version must be placed on this Geometry result; a version saved on an older one (IFC processed again) is not mixed with a newer map.
+ IF glb.id IS NULL OR v.state_snapshot->'geometry'->>'artifactId' IS DISTINCT FROM glb.id::text OR v.state_snapshot->'geometry'->>'sha256Hash' IS DISTINCT FROM glb.sha256_hash
+  THEN RETURN jsonb_build_object('code','FLOOR_MAP_NOT_AVAILABLE','status',409,'errors',jsonb_build_object('geometry',jsonb_build_array('The saved version does not use the accepted Geometry result of its IFC revision; save a new version.')));END IF;
  md:=map.metadata;
- IF map.schema_version IS DISTINCT FROM 'fet3d.floormap/1' OR md->>'schemaVersion' IS DISTINCT FROM map.schema_version THEN errs:=errs||jsonb_build_object('schemaVersion',jsonb_build_array('Unsupported floor map schema.'));END IF;
+ IF map.schema_version IS DISTINCT FROM 'fet3d.map2d/1' OR md->>'schema' IS DISTINCT FROM map.schema_version THEN errs:=errs||jsonb_build_object('schema',jsonb_build_array('Unsupported 2D map schema.'));END IF;
  IF md->>'revisionId' IS DISTINCT FROM v.revision_id::text THEN errs:=errs||jsonb_build_object('revisionId',jsonb_build_array('The map names another IFC revision.'));END IF;
  IF md->>'geometryAttemptId' IS DISTINCT FROM g::text THEN errs:=errs||jsonb_build_object('geometryAttemptId',jsonb_build_array('The map names another Geometry attempt.'));END IF;
- IF src.id IS NULL OR lower(md->>'sourceSha256') IS DISTINCT FROM src.sha256_hash THEN errs:=errs||jsonb_build_object('sourceSha256',jsonb_build_array('The map was not made from this IFC source.'));END IF;
- IF glb.id IS NULL OR lower(md->>'glbSha256') IS DISTINCT FROM glb.sha256_hash THEN errs:=errs||jsonb_build_object('glbSha256',jsonb_build_array('The map does not match the GLB of the same Geometry result.'));END IF;
+ IF src.id IS NULL OR src.sha256_hash IS NULL OR src.sha256_hash !~ '^[0-9a-f]{64}$' OR lower(md->>'sourceSha256') IS DISTINCT FROM src.sha256_hash THEN errs:=errs||jsonb_build_object('sourceSha256',jsonb_build_array('The map was not made from this IFC source.'));END IF;
+ IF lower(md->>'glbSha256') IS DISTINCT FROM glb.sha256_hash THEN errs:=errs||jsonb_build_object('glbSha256',jsonb_build_array('The map does not match the GLB of the same Geometry result.'));END IF;
  IF map.size_bytes IS NULL OR map.size_bytes NOT BETWEEN 1 AND 100663296 THEN errs:=errs||jsonb_build_object('sizeBytes',jsonb_build_array('The map must be 1 byte to 96 MiB.'));END IF;
  IF map.sha256_hash IS NULL OR map.sha256_hash !~ '^[0-9a-f]{64}$' THEN errs:=errs||jsonb_build_object('sha256',jsonb_build_array('The map has no SHA-256.'));END IF;
- IF jsonb_typeof(md->'floors')<>'array' OR jsonb_array_length(md->'floors') NOT BETWEEN 1 AND 200 THEN errs:=errs||jsonb_build_object('floors',jsonb_build_array('The map must list 1-200 floors.'));END IF;
+ IF jsonb_typeof(md->'floors') IS DISTINCT FROM 'array' OR jsonb_array_length(md->'floors') NOT BETWEEN 1 AND 200 THEN errs:=errs||jsonb_build_object('floors',jsonb_build_array('The map must list 1-200 floors.'));END IF;
  IF errs<>'{}'::jsonb THEN RETURN jsonb_build_object('code','FLOOR_MAP_INVALID','status',409,'errors',errs);END IF;
- RETURN jsonb_build_object('code','OK','result',jsonb_build_object('scenarioVersionId',v.id,'scenarioId',v.scenario_id,'buildingId',b.id,'revisionId',v.revision_id,
-  'versionNumber',v.version_number,'scenarioHash',v.scenario_hash,'snapshot',v.state_snapshot,
-  'map',jsonb_build_object('artifactId',map.id,'geometryAttemptId',g,'schemaVersion',map.schema_version,'sha256',map.sha256_hash,'sizeBytes',map.size_bytes,'objectKey',map.object_key,'metadata',md),
-  'glb',jsonb_build_object('artifactId',glb.id,'sha256',glb.sha256_hash)));
+ RETURN jsonb_build_object('code','OK','result',jsonb_build_object('scenarioVersionId',v.id,'scenarioHash',v.scenario_hash,'revisionId',v.revision_id,
+  'sourceSha256',src.sha256_hash,'geometryArtifactId',glb.id,'geometrySha256',glb.sha256_hash,'attemptId',g,
+  'mapArtifactId',map.id,'mapSha256',map.sha256_hash,'sizeBytes',map.size_bytes,'objectKey',map.object_key,'metadata',md));
 END $$;
 
 DO $grants$ DECLARE r text;s record;sig text;BEGIN
  FOREACH sig IN ARRAY ARRAY['playtest_release_candidate(uuid)','playtest_lifecycle_gate(text,uuid,uuid,uuid,uuid,jsonb,text)','playtest_state(uuid,uuid)',
-  'playtest_read_gate(text,uuid,uuid,uuid,jsonb)','scenario_floor_map_gate(uuid,uuid,uuid)'] LOOP
+  'playtest_read_gate(text,uuid,uuid,uuid,jsonb)','scenario_web_preview_gate(uuid,uuid,uuid)','playtest_default_source(uuid)'] LOOP
   EXECUTE format('ALTER FUNCTION %s OWNER TO fet3d_ifc_upload_owner',sig);
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',sig);
   FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=r) THEN EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %I',sig,r);END IF;END LOOP;
  END LOOP;
- -- Only the gates are callable by the API logins; the candidate helper and playtest_state stay internal.
+ -- Only the gates are callable by the API logins; the candidate and default-source helpers and playtest_state stay internal.
  FOREACH r IN ARRAY ARRAY['fire3d_api','fet3d_backend_executor'] LOOP IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=r) THEN
-  EXECUTE format('GRANT EXECUTE ON FUNCTION playtest_lifecycle_gate(text,uuid,uuid,uuid,uuid,jsonb,text),playtest_read_gate(text,uuid,uuid,uuid,jsonb),scenario_floor_map_gate(uuid,uuid,uuid) TO %I',r);
+  EXECUTE format('GRANT EXECUTE ON FUNCTION playtest_lifecycle_gate(text,uuid,uuid,uuid,uuid,jsonb,text),playtest_read_gate(text,uuid,uuid,uuid,jsonb),scenario_web_preview_gate(uuid,uuid,uuid) TO %I',r);
  END IF;END LOOP;
  SELECT * INTO s FROM org_floor_map_trial_permissions;
  IF NOT s.had_create THEN REVOKE CREATE ON SCHEMA public FROM fet3d_ifc_upload_owner;END IF;
