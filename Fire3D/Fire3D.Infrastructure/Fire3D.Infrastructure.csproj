@@ -183,4 +183,5 @@
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/BuildingReview3.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.BuildingReview3.sql" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/Review3WorkerEvidence.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.Review3WorkerEvidence.sql" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/Review3ConfirmationReason.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.Review3ConfirmationReason.sql" /></ItemGroup>
+<ItemGroup><EmbeddedResource Include="Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.OrganizationFloorMapAndReleaseTrial.sql" /></ItemGroup>
 </Project>

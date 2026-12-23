@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fet3d.io.vn/contracts/ifc/v1/map2d.schema.json",
+  "title": "2D map header (fet3d.map2d/1)",
+  "description": "BE#259 / Unity#180 / FE#325. metadata of the optional Geometry job output with artifactType floor_map and schemaVersion fet3d.map2d/1, registered in the same attempt as preview_glb. The object itself (objectKey, at most 96 MiB) is the fet3d.map2d/1 JSON file the Web worker parses (FE src/features/scenarios/web-preview/grid.ts: schema, revisionId, sourceSha256, units, axis, coordinateTransform, floors[id, elevation, transform, walkable, obstacles, doors], stairs, issues). The header repeats the identity fields of the file and adds geometryAttemptId and glbSha256; the backend checks only this header, the stored size and the SHA-256. A map that could not be exported is omitted: never register floor_map with outcome Failed or an Error/Critical issue, because that would fail the whole Geometry run (the API answers 422 FLOOR_MAP_OUTCOME_INVALID).",
+  "type": "object",
+  "required": ["schema", "revisionId", "geometryAttemptId", "sourceSha256", "glbSha256", "units", "axis", "coordinateTransform", "floors"],
+  "properties": {
+    "schema": { "const": "fet3d.map2d/1", "description": "Same value as the file's schema field." },
+    "revisionId": { "type": "string", "format": "uuid", "description": "revisionId of the Geometry lease; equal to the file's revisionId." },
+    "geometryAttemptId": { "type": "string", "format": "uuid", "description": "attemptId of the Geometry lease that produced the map." },
+    "sourceSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the IFC source (inputs[0].sha256 of the lease); equal to the file's sourceSha256." },
+    "glbSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "sha256Hash of the preview_glb output of the same attempt." },
+    "units": { "const": "m" },
+    "axis": { "const": "Y-up" },
+    "coordinateTransform": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" }, "description": "Same 4x4 matrix as the file." },
+    "floors": {
+      "type": "array", "minItems": 1, "maxItems": 128,
+      "items": {
+        "type": "object",
+        "required": ["id", "elevation"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Unique; the floor ids of the file and of the GLB metadata." },
+          "elevation": { "type": "number", "minimum": -10000, "maximum": 10000 }
+        }
+      }
+    },
+    "generator": { "type": "object", "description": "Optional: worker name and version." }
+  }
+}

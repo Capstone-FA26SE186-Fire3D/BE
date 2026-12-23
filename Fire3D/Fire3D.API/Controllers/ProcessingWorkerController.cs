@@ -106,6 +106,7 @@ public sealed class ProcessingWorkerController(IProcessingWorkerGate gate,IOptio
     /// </summary>
     private ObjectResult? EditorMetadataProblem(JsonElement output)
     {
+        if(output.GetProperty("artifactType").GetString()==Fire3D.Application.Scenarios.FloorMapContract.ArtifactType)return FloorMapProblem(output);
         if(output.GetProperty("artifactType").GetString()=="building_metadata")
         {
             // IFC-04: detected equipment and spaces; the backend serves the interactables, so the shape is checked before acceptance.
@@ -125,6 +126,23 @@ public sealed class ProcessingWorkerController(IProcessingWorkerGate gate,IOptio
         var issues=Fire3D.Application.Editor.GeometryMetadataValidator.Validate(metadata);
         return issues.Count==0?null:Problem(statusCode:422,title:"Geometry metadata does not satisfy the editor contract.",
             extensions:new Dictionary<string,object?> { ["code"]="EDITOR_SCHEMA_INVALID",["issues"]=issues });
+    }
+    /// <summary>
+    /// BE#259 / Unity#180: the optional 2D floor map (artifactType floor_map, fet3d.map2d/1, FE#325 web preview). It is isolated from the GLB and
+    /// metadata: one Failed output or blocking issue fails the whole Geometry run, so a map that could not be exported is omitted,
+    /// never registered as Failed. The header is checked here; revision, attempt and hashes again when the organization reads it.
+    /// </summary>
+    private ObjectResult? FloorMapProblem(JsonElement output)
+    {
+        if(output.GetProperty("outcome").GetString()!="Passed"||output.GetProperty("issues").EnumerateArray().Any(i=>i.GetProperty("severity").GetString() is "Error" or "Critical"))
+            return Problem(statusCode:422,title:"Do not register a failed 2D floor map; omit the floor_map output so the Geometry result stays usable.",
+                extensions:new Dictionary<string,object?> { ["code"]="FLOOR_MAP_OUTCOME_INVALID" });
+        var errors=Fire3D.Application.Scenarios.FloorMapContract.Validate(System.Text.Json.Nodes.JsonNode.Parse(output.GetProperty("metadata").GetRawText()))
+            .GroupBy(x=>"output.metadata."+x.Path).ToDictionary(x=>x.Key,x=>x.Select(y=>y.Message).ToArray());
+        if(output.GetProperty("schemaVersion").GetString()!=Fire3D.Application.Scenarios.FloorMapContract.SchemaVersion)errors["output.schemaVersion"]=[$"Use {Fire3D.Application.Scenarios.FloorMapContract.SchemaVersion}."];
+        if(output.GetProperty("sizeBytes").GetInt64()>Fire3D.Application.Scenarios.FloorMapContract.MaxBytes)errors["output.sizeBytes"]=["The 2D floor map must be at most 96 MiB."];
+        return errors.Count==0?null:Problem(statusCode:422,title:"The 2D floor map does not satisfy fet3d.map2d/1.",
+            extensions:new Dictionary<string,object?> { ["code"]="FLOOR_MAP_INVALID",["errors"]=errors });
     }
     private static bool Text(JsonElement input,string name,int max)=>input.TryGetProperty(name,out var value)&&value.ValueKind==JsonValueKind.String&&value.GetString() is { Length: > 0 } text&&text.Length<=max&&!string.IsNullOrWhiteSpace(text)&&!text.Any(char.IsControl);
     private static bool Hash(JsonElement input,string name)=>Text(input,name,64)&&input.GetProperty(name).GetString() is { Length:64 } hash&&hash.All(char.IsAsciiHexDigit);

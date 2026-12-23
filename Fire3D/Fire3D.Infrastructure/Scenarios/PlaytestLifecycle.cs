@@ -26,6 +26,8 @@ public sealed class PlaytestLifecycle(Fire3DDbContext db,IOptions<PlaytestOption
   if(request.ProtocolVersion?.Length>50)errors["protocolVersion"]=["Maximum 50 characters."];
   if(request.ManifestSchemaVersion?.Length>50)errors["manifestSchemaVersion"]=["Maximum 50 characters."];
   if(request.RuntimeVersion?.Length>50)errors["runtimeVersion"]=["Maximum 50 characters."];
+  if(request.PackageSource is not (null or "PlaytestPackage" or "ReleasePackage"))errors["packageSource"]=["Use PlaytestPackage or ReleasePackage."];
+  else if(request.PackageSource=="ReleasePackage" && request.ScenarioDraftId.HasValue)errors["scenarioVersionId"]=["A ReleasePackage trial needs a saved scenarioVersionId."];
   if(errors.Count>0)return AuthResult<PlaytestPreparation>.Fail("VALIDATION_ERROR","Playtest validation failed.",400,errors);
   var result=await Execute("Prepare",actor,family,scenario,building,request with{PackageHash=request.PackageHash?.ToLowerInvariant()},key,ct);
   return result.IsSuccess?AuthResult<PlaytestPreparation>.Ok(result.Value.Deserialize<PlaytestPreparation>(Json)!):new(default,result.Error);
@@ -116,7 +118,7 @@ public sealed class PlaytestLifecycle(Fire3DDbContext db,IOptions<PlaytestOption
  private PlaytestLaunch Sign(PlaytestLaunch launch,SigningCredentials credentials)
  {
   var config=options.Value;
-  var claims=new[]{new Claim("purpose","playtest"),new Claim(JwtRegisteredClaimNames.Sub,launch.ActorId.ToString()),new Claim("sid",launch.FamilyId.ToString()),new Claim("playtest_id",launch.PlaytestId.ToString()),new Claim("scenario_version_id",launch.ScenarioVersionId.ToString()),new Claim("artifact_id",launch.ArtifactId.ToString()),new Claim("validation_run_id",launch.ValidationRunId.ToString()),new Claim("package_hash",launch.PackageHash),new Claim("manifest_hash",launch.ManifestHash),new Claim("build_target",launch.BuildTarget),new Claim("runtime_version",launch.RuntimeVersion),new Claim("protocol_version",launch.ProtocolVersion),new Claim("manifest_schema_version",launch.ManifestSchemaVersion),new Claim("grant_generation",launch.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture),ClaimValueTypes.Integer32),new Claim(JwtRegisteredClaimNames.Jti,$"{launch.PlaytestId}:{launch.Generation}")};
+  var claims=new[]{new Claim("purpose","playtest"),new Claim(JwtRegisteredClaimNames.Sub,launch.ActorId.ToString()),new Claim("sid",launch.FamilyId.ToString()),new Claim("playtest_id",launch.PlaytestId.ToString()),new Claim("scenario_version_id",launch.ScenarioVersionId.ToString()),new Claim("artifact_id",launch.ArtifactId.ToString()),new Claim("validation_run_id",launch.ValidationRunId.ToString()),new Claim("package_hash",launch.PackageHash),new Claim("manifest_hash",launch.ManifestHash),new Claim("build_target",launch.BuildTarget),new Claim("runtime_version",launch.RuntimeVersion),new Claim("protocol_version",launch.ProtocolVersion),new Claim("manifest_schema_version",launch.ManifestSchemaVersion),new Claim("package_source",launch.PackageSource),new Claim("grant_generation",launch.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture),ClaimValueTypes.Integer32),new Claim(JwtRegisteredClaimNames.Jti,$"{launch.PlaytestId}:{launch.Generation}")};
   var jwt=new JwtSecurityToken(config.Issuer,config.Audience,claims,launch.IssuedAt,launch.ExpiresAt,credentials);
   return launch with{LaunchGrant=new JwtSecurityTokenHandler().WriteToken(jwt)};
  }
@@ -149,9 +151,11 @@ public sealed class PlaytestLifecycle(Fire3DDbContext db,IOptions<PlaytestOption
   var result=await Read("List",actor,family,scenario,new{scenarioVersionId,status=known,page,pageSize},ct);
   return result.IsSuccess?AuthResult<PlaytestPage>.Ok(result.Value.GetProperty("result").Deserialize<PlaytestPage>(Json)!):new(default,result.Error);
  }
- public async Task<AuthResult<PlaytestAvailability>> AvailabilityAsync(Guid actor,Guid family,Guid scenario,Guid? scenarioVersionId,CancellationToken ct)
+ public async Task<AuthResult<PlaytestAvailability>> AvailabilityAsync(Guid actor,Guid family,Guid scenario,Guid? scenarioVersionId,CancellationToken ct,string? packageSource=null)
  {
-  var result=await Read("Availability",actor,family,scenario,new{scenarioVersionId},ct);
+  if(packageSource is not (null or "PlaytestPackage" or "ReleasePackage"))
+   return AuthResult<PlaytestAvailability>.Fail("VALIDATION_ERROR","packageSource must be PlaytestPackage or ReleasePackage.",400,new Dictionary<string,string[]>{["packageSource"]=["Use PlaytestPackage or ReleasePackage."]});
+  var result=await Read("Availability",actor,family,scenario,new{scenarioVersionId,packageSource},ct);
   if(!result.IsSuccess)return new(default,result.Error);
   var body=result.Value.GetProperty("result");
   var launch=Signing() is not null;var handoff=options.Value.HandoffEnabled;
@@ -161,7 +165,8 @@ public sealed class PlaytestLifecycle(Fire3DDbContext db,IOptions<PlaytestOption
   blockers.AddRange(body.GetProperty("blockers").EnumerateArray().Select(x=>x.GetString()!));
   return AuthResult<PlaytestAvailability>.Ok(new(launch,handoff,body.GetProperty("entitlement").Deserialize<PlaytestEntitlementView>(Json)!,
    body.GetProperty("scenarioVersionId").ValueKind==JsonValueKind.Null?null:body.GetProperty("scenarioVersionId").GetGuid(),
-   body.GetProperty("packageReady").ValueKind==JsonValueKind.Null?null:body.GetProperty("packageReady").GetBoolean(),blockers,blockers.Count==0));
+   body.GetProperty("packageReady").ValueKind==JsonValueKind.Null?null:body.GetProperty("packageReady").GetBoolean(),blockers,blockers.Count==0,
+   body.GetProperty("packageSource").GetString()!,body.TryGetProperty("releasePackage",out var release)&&release.ValueKind==JsonValueKind.Object?release.Deserialize<PlaytestReleasePackageView>(Json):null));
  }
  private Task<AuthResult<JsonElement>> Read(string action,Guid actor,Guid family,Guid scenario,object input,CancellationToken ct)=>
   Gate("SELECT playtest_read_gate(@action,@actor,@family,@resource,@input)::text",action,actor,family,scenario,null,input,null,ct);
@@ -181,7 +186,12 @@ public sealed class PlaytestLifecycle(Fire3DDbContext db,IOptions<PlaytestOption
   if(value.GetProperty("code").GetString()=="OK")return AuthResult<JsonElement>.Ok(value.Clone());
   var errors=value.TryGetProperty("errors",out var fields)?fields.Deserialize<Dictionary<string,string[]>>():null;
   var code=value.GetProperty("code").GetString()!;
-  var message=code switch{"RUNTIME_INCOMPATIBLE"=>"Runtime is not active or does not support this package's version, protocol, schema and capabilities.","PLAYTEST_ENTITLEMENT_REQUIRED"=>"This Building needs a current paid service entitlement or remaining Trial playtest units.","DRAFT_SNAPSHOT_REQUIRED"=>"Snapshot the current draft before requesting its package build.","PLAYTEST_PACKAGE_REQUIRED"=>"Build and validate a PlaytestPackage for this exact immutable version first.","PLAYTEST_GRANT_EXPIRED"=>"The launch grant has expired; it cannot be renewed by replay.",
+  var message=code switch{"RUNTIME_INCOMPATIBLE"=>"Runtime is not active or does not support this package's version, protocol, schema and capabilities.","PLAYTEST_ENTITLEMENT_REQUIRED"=>"This Building needs a current paid service entitlement or remaining Trial playtest units.","DRAFT_SNAPSHOT_REQUIRED"=>"Snapshot the current draft before requesting its package build.","PLAYTEST_PACKAGE_REQUIRED"=>"Build and validate a package for this exact immutable version first.",
+   "PLAYTEST_PACKAGE_QA_NOT_PASSED"=>"The ReleasePackage of this version did not pass QA; fix the issues and build again.",
+   "PLAYTEST_PACKAGE_STALE"=>"The pinned package is no longer the version's current QA-passed ReleasePackage (rebuilt, released differently or built before the IFC geometry changed); prepare a new trial.",
+   "PLAYTEST_PACKAGE_MISMATCH"=>"The ReleasePackage does not match this version's revision, scenario hash or release record.",
+   "PLAYTEST_PACKAGE_REVOKED"=>"The release of this version was revoked; its package cannot be trialled.",
+   "PACKAGE_METADATA_MISMATCH"=>"The package hash or contract metadata does not match the server-selected package.","PLAYTEST_GRANT_EXPIRED"=>"The launch grant has expired; it cannot be renewed by replay.",
    "PLAYTEST_GRANT_STALE"=>"A newer launch grant generation exists; use the current grant.","PLAYTEST_HANDOFF_EXPIRED"=>"The handoff code expired or was replaced; create a new code.","PLAYTEST_HANDOFF_USED"=>"The handoff code was already redeemed by another session.","PLAYTEST_HANDOFF_REVOKED"=>"The handoff code was replaced or cancelled.","PLAYTEST_HANDOFF_ISSUER_INVALID"=>"The Web session that issued the code is no longer valid.","PLAYTEST_HANDOFF_INVALID"=>"Handoff code is not valid.","PLAYTEST_TERMINAL"=>"The playtest already ended.","PLAYTEST_EVENTS_INCOMPLETE"=>"Send every event up to lastEventSequence before completing.","PLAYTEST_SESSION_MISMATCH"=>"Only the launching session can perform this action.",
    _=>"Playtest request was rejected. Check session, ownership, pinned package and idempotency input."};
   return AuthResult<JsonElement>.Fail(code,message,value.GetProperty("status").GetInt32(),errors);

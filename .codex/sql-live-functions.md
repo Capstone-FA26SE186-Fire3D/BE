@@ -2,7 +2,7 @@
 
 Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (chạy từ `BE/`), theo `main` ngày 28/11/2026. Bản live của một hàm = bản trong migration có timestamp lớn nhất nhúng file định nghĩa nó. Script đọc `CREATE [OR REPLACE] FUNCTION` trong file SQL nhúng và SQL viết thẳng trong migration; hàm tạo bằng `EXECUTE format(...)` động sẽ không có trong bảng. Muốn chắc tuyệt đối, so với `pg_get_functiondef` trên prod (chỉ đọc).
 
-## Gate (45)
+## Gate (46)
 
 | Hàm | File | Migration |
 |---|---|---|
@@ -31,9 +31,9 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 | `library_gate` | `Persistence/Sql/RemoveRevisionStyle.sql` | `20261116100000_RemoveRevisionStyle` |
 | `plan_dossier_gate` | `Persistence/Sql/ScenarioPlanDossier.sql` | `20261124120000_ScenarioPlanDossier` |
 | `platform_cache_invalidation_gate` | `Persistence/Sql/PlatformCacheInvalidation.sql` | `20261014136000_AddPlatformCacheInvalidationConsumer` |
-| `playtest_lifecycle_gate` | `Persistence/Sql/PlaytestRuntime.sql` | `20261011100000_AddPlaytestRuntime` |
-| `playtest_read_gate` | `Persistence/Sql/PlaytestReads.sql` | `20261014131000_AddPlaytestReads` |
-| `playtest_runtime_gate` | `Persistence/Sql/TrainingEventAllowList.sql` | `20261016090000_AddTrainingEventAllowList` |
+| `playtest_lifecycle_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
+| `playtest_read_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
+| `playtest_runtime_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `processing_dispatch_gate` | `Persistence/Sql/GeometryPull.sql` | `20261019090000_AddGeometryPull` |
 | `processing_geometry_lease_gate` | `Persistence/Sql/GeometryPull.sql` | `20261019090000_AddGeometryPull` |
 | `processing_package_lease_gate` | `Persistence/Sql/PackageBuildPull.sql` | `20261017120000_AddPackageBuildPull` |
@@ -47,12 +47,13 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 | `revision_style_gate` | `Persistence/Sql/RevisionStyle.sql` | `20261017090000_AddRevisionStyle` |
 | `runtime_catalog_gate` | `Persistence/Sql/RuntimeCatalogAndTrial.sql` | `20261014135000_AddRuntimeCatalogAndTrialAdmin` |
 | `scenario_authoring_gate` | `Persistence/Sql/FireInfrastructure.sql` | `20261124110000_FireInfrastructure` |
+| `scenario_web_preview_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `scenario_readiness_gate` | `Persistence/Sql/ExpertAssignmentFixes.sql` | `20261128150000_ExpertAssignmentFixes` |
 | `support_command_gate` | `Persistence/Sql/SupportTicketStatusCounts.sql` | `20261023120000_AddSupportTicketStatusCounts` |
 | `training_list_gate` | `Persistence/Sql/TrainingReleaseList.sql` | `20261012200000_AddTrainingReleaseList` |
 | `trial_entitlement_gate` | `Persistence/Sql/RuntimeCatalogAndTrial.sql` | `20261014135000_AddRuntimeCatalogAndTrialAdmin` |
 
-## Hàm khác (138)
+## Hàm khác (139)
 
 | Hàm | File | Migration |
 |---|---|---|
@@ -153,7 +154,9 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 | `library_version_representation` | `Persistence/Sql/LearnLibrary.sql` | `20261011130000_AddLearnLibrary` |
 | `mark_payos_navigation_state` | `Billing/PayosCheckout.sql` | `20261002123000_AddPayosCheckoutGates` |
 | `package_runtime_compatible` | `Persistence/Sql/PlaytestLifecycle.sql` | `20261006160000_AddPlaytestLifecycle` |
-| `playtest_state` | `Persistence/Sql/PlaytestStateFlags.sql` | `20261020090000_FixPlaytestStateFlags` |
+| `playtest_default_source` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
+| `playtest_release_candidate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
+| `playtest_state` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
 | `process_payos_inbox` | `Billing/BillingV7UpgradeTopUp.sql` | `20261011110000_AddBillingUpgradeTopUp` |
 | `processing_worker_context` | `Persistence/Sql/GeometryPull.sql` | `20261019090000_AddGeometryPull` |
 | `processing_worker_gate_before_streams` | `Persistence/Sql/ExitDoorConfirmation.sql` | `20261016100000_ConfirmExitDoorForIfcExitUnknown` |

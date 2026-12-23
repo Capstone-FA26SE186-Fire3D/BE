@@ -254,11 +254,13 @@ public class ScenariosController(ISender sender, Fire3D.Application.Scenarios.IS
     }
 
     /// <summary>
-    /// Pins an accepted immutable PlaytestPackage without consuming Trial or issuing a grant. Idempotency-Key required.
+    /// Pins an accepted immutable package without consuming Trial or issuing a grant. Idempotency-Key required.
     /// </summary>
-    /// <remarks>OrganizationUser of the Building's tenant only; PlatformAdmin is not a playtest actor (403). 409 DRAFT_SNAPSHOT_REQUIRED,
-    /// PLAYTEST_PACKAGE_REQUIRED, PACKAGE_METADATA_MISMATCH, RUNTIME_INCOMPATIBLE, IDEMPOTENCY_KEY_CONFLICT; 503 when playtest is not
-    /// configured. Check GET /api/scenarios/{id}/playtest-availability first.</remarks>
+    /// <remarks>OrganizationUser of the Building's tenant only; PlatformAdmin is not a playtest actor (403). packageSource:
+    /// PlaytestPackage or ReleasePackage (BE#259: reuse the QA-passed Android release build of a saved scenarioVersionId). With no source,
+    /// saved versions with a release or a ReleasePackage build use ReleasePackage; drafts and other versions use PlaytestPackage. 409 DRAFT_SNAPSHOT_REQUIRED, PLAYTEST_PACKAGE_REQUIRED, PLAYTEST_PACKAGE_QA_NOT_PASSED,
+    /// PLAYTEST_PACKAGE_STALE, PLAYTEST_PACKAGE_MISMATCH, PLAYTEST_PACKAGE_REVOKED, PACKAGE_METADATA_MISMATCH, IDEMPOTENCY_KEY_CONFLICT;
+    /// 503 when playtest is not configured. Check GET /api/scenarios/{id}/playtest-availability first.</remarks>
     [Authorize(Roles="OrganizationUser")]
     [HttpPost("{scenarioId:guid}/playtests")]
     [ProducesResponseType<Fire3D.Application.Scenarios.PlaytestPreparation>(201)]

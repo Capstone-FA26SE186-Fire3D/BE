@@ -1,8 +1,14 @@
 using Fire3D.Application.Authentication;
 using MediatR;
 namespace Fire3D.Application.Scenarios.Commands.PreparePlaytestSession;
+/// <summary>
+/// PackageSource (BE#259): PlaytestPackage (legacy builds) or ReleasePackage (the QA-passed Android release build of a saved
+/// scenarioVersionId, reused for the organization 3D trial). The server selects the package; no package id is accepted.
+/// PackageHash, when sent, must equal the selected package hash.
+/// </summary>
 public sealed record PreparePlaytestRequest(Guid RevisionId,Guid? ScenarioDraftId=null,Guid? ScenarioVersionId=null,
- string? PackageHash=null,string? ProtocolVersion=null,string? ManifestSchemaVersion=null,string? RuntimeVersion=null);
+ string? PackageHash=null,string? ProtocolVersion=null,string? ManifestSchemaVersion=null,string? RuntimeVersion=null,
+ [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? PackageSource=null);
 public sealed record PreparePlaytestSessionCommand(Guid ActorId,Guid FamilyId,Guid? BuildingId,Guid ScenarioId,PreparePlaytestRequest Request,string? Key):IRequest<AuthResult<PlaytestPreparation>>;
 public interface IPlaytestWriteStore
 {

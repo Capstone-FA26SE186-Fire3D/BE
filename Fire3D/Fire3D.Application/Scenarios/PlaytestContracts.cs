@@ -2,14 +2,15 @@ using System.Text.Json;
 using Fire3D.Application.Authentication;
 using Fire3D.Application.Scenarios.Commands.PreparePlaytestSession;
 namespace Fire3D.Application.Scenarios;
-public sealed record PlaytestPreparation(Guid Id,Guid ScenarioVersionId,Guid ArtifactId,Guid ValidationRunId,string PackageHash,string ManifestHash,string BuildTarget);
+/// <summary>PackageSource: PlaytestPackage or ReleasePackage (BE#259). ArtifactId and PackageHash are the evidence of the pinned package.</summary>
+public sealed record PlaytestPreparation(Guid Id,Guid ScenarioVersionId,Guid ArtifactId,Guid ValidationRunId,string PackageHash,string ManifestHash,string BuildTarget,string PackageSource="PlaytestPackage");
 public sealed record StartPlaytestRequest(string RuntimeVersion);
 /// <summary>Launch grant (five minutes). Generation increases on each reissue; only the current generation can confirm launch.</summary>
 public sealed record PlaytestLaunch(Guid PlaytestId,Guid ActorId,Guid FamilyId,Guid ScenarioVersionId,Guid ArtifactId,Guid ValidationRunId,
  string PackageHash,string ManifestHash,string BuildTarget,string PackageKey,string ManifestKey,string ProtocolVersion,string ManifestSchemaVersion,
- string RuntimeVersion,DateTime IssuedAt,DateTime ExpiresAt,string LaunchGrant="",int Generation=1);
+ string RuntimeVersion,DateTime IssuedAt,DateTime ExpiresAt,string LaunchGrant="",int Generation=1,string PackageSource="PlaytestPackage");
 public sealed record PlaytestPackageView(Guid ArtifactId,Guid ManifestArtifactId,Guid ValidationRunId,string PackageHash,string ManifestHash,
- string BuildTarget,string ProtocolVersion,string ManifestSchemaVersion);
+ string BuildTarget,string ProtocolVersion,string ManifestSchemaVersion,string PackageSource="PlaytestPackage");
 public sealed record PlaytestGrantView(int Generation,DateTime IssuedAt,DateTime ExpiresAt);
 /// <summary>CanIssueHandoff: a new Mobile handoff code may be created (status Created); redeeming it moves the binding to that device.</summary>
 public sealed record PlaytestRecoveryView(bool CanStart,bool CanReissueGrant,bool CanSync,bool CanCancel,bool CanIssueHandoff=false);
@@ -40,9 +41,16 @@ public sealed record PlaytestEntitlementView(string Kind,DateTime? EndsAt,int? T
 /// PLAYTEST_LAUNCH_UNAVAILABLE (launch signing not configured), PLAYTEST_HANDOFF_UNAVAILABLE (Mobile handoff not configured),
 /// PLAYTEST_ENTITLEMENT_REQUIRED (no paid service and no Trial unit left), PLAYTEST_PACKAGE_REQUIRED (the version has no
 /// accepted playtest package; only when scenarioVersionId is given). CanCreate is true when there is no blocker.
+/// BE#259: PackageSource (query packageSource) decides which package PackageReady and the package blocker describe. With
+/// ReleasePackage the blocker is the code prepare would answer: PLAYTEST_PACKAGE_REQUIRED, PLAYTEST_PACKAGE_QA_NOT_PASSED,
+/// PLAYTEST_PACKAGE_STALE, PLAYTEST_PACKAGE_MISMATCH, PLAYTEST_PACKAGE_REVOKED or PACKAGE_METADATA_MISMATCH. ReleasePackage is
+/// reported for every saved version, whatever PackageSource is.
 /// </summary>
 public sealed record PlaytestAvailability(bool LaunchEnabled,bool HandoffEnabled,PlaytestEntitlementView Entitlement,Guid? ScenarioVersionId,
- bool? PackageReady,IReadOnlyList<string> Blockers,bool CanCreate);
+ bool? PackageReady,IReadOnlyList<string> Blockers,bool CanCreate,string PackageSource="PlaytestPackage",PlaytestReleasePackageView? ReleasePackage=null);
+/// <summary>The ReleasePackage a 3D trial of this saved version would pin (BE#259). Code is null when Ready.</summary>
+public sealed record PlaytestReleasePackageView(bool Ready,string? Code,Guid? ArtifactId,Guid? ValidationRunId,string? PackageHash,string? ManifestHash,
+ string? BuildTarget,Guid? ReleaseId);
 /// <summary>QR content is DeepLink (configured base URL + code). Code is shown once per key and never logged.</summary>
 public sealed record PlaytestHandoffResponse(Guid HandoffId,Guid PlaytestId,string Code,string DeepLink,DateTime ExpiresAt);
 public sealed record RedeemPlaytestHandoffRequest(string Code);
@@ -84,5 +92,5 @@ public interface IPlaytestLifecycle
  Task<AuthResult<PlaytestStatusResponse>> CompleteAsync(Guid actor,Guid family,Guid playtest,CompletePlaytestRequest request,string? key,CancellationToken ct)=>throw new NotSupportedException();
  Task<AuthResult<PlaytestStatusResponse>> CancelAsync(Guid actor,Guid family,Guid playtest,string? key,CancellationToken ct)=>throw new NotSupportedException();
  Task<AuthResult<PlaytestPage>> ListAsync(Guid actor,Guid family,Guid scenario,Guid? scenarioVersionId,string? status,int page,int pageSize,CancellationToken ct)=>throw new NotSupportedException();
- Task<AuthResult<PlaytestAvailability>> AvailabilityAsync(Guid actor,Guid family,Guid scenario,Guid? scenarioVersionId,CancellationToken ct)=>throw new NotSupportedException();
+ Task<AuthResult<PlaytestAvailability>> AvailabilityAsync(Guid actor,Guid family,Guid scenario,Guid? scenarioVersionId,CancellationToken ct,string? packageSource=null)=>throw new NotSupportedException();
 }

@@ -72,7 +72,7 @@ public sealed class PlaytestsController(IPlaytestLifecycle playtests) : Controll
 
     /// <summary>Reissues the five-minute launch grant before the runtime confirms launch; increments generation and fences older grants.</summary>
     /// <remarks>Only the launching session, only in Launching. Rechecks live session, accepted package, runtime compatibility and the
-    /// entitlement used at start; never consumes another Trial unit.</remarks>
+    /// entitlement used at start, keeps the pinned package source and consumes no additional Trial unit.</remarks>
     [HttpPost("{playtestId:guid}/launch-grants")]
     [ProducesResponseType<PlaytestLaunch>(200)]
     [ProducesResponseType<ProblemDetails>(400)]
@@ -154,14 +154,16 @@ public sealed class PlaytestsController(IPlaytestLifecycle playtests) : Controll
 
     /// <summary>Read-only pre-check before preparing a playtest: rollout, Building service or Trial units, and package readiness.</summary>
     /// <remarks>Advisory only: start rechecks everything. Blockers use the same codes the write routes return. Pass scenarioVersionId to
-    /// also check that the version has an accepted playtest package.</remarks>
+    /// also check that the version has an accepted playtest package. packageSource=ReleasePackage (BE#259) checks the QA-passed
+    /// ReleasePackage a 3D trial would reuse instead; releasePackage is reported for every saved version.</remarks>
     [HttpGet("/api/scenarios/{scenarioId:guid}/playtest-availability")]
     [ProducesResponseType<PlaytestAvailability>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(401)]
     [ProducesResponseType<ProblemDetails>(403)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<IActionResult> Availability(Guid scenarioId, [FromQuery] Guid? scenarioVersionId, CancellationToken ct) =>
-        Reply(await playtests.AvailabilityAsync(User.GetActorId(), User.GetSessionFamilyId(), scenarioId, scenarioVersionId, ct));
+    public async Task<IActionResult> Availability(Guid scenarioId, [FromQuery] Guid? scenarioVersionId, [FromQuery] string? packageSource, CancellationToken ct) =>
+        Reply(await playtests.AvailabilityAsync(User.GetActorId(), User.GetSessionFamilyId(), scenarioId, scenarioVersionId, ct, packageSource));
 
     private IActionResult Reply<T>(AuthResult<T> result) => result.IsSuccess ? Ok(result.Value) : Problem(result.Error!);
     private ObjectResult Problem(AuthError error) => Problem(statusCode: error.Status, title: error.Message,
