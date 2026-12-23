@@ -47,7 +47,8 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 | `revision_style_gate` | `Persistence/Sql/RevisionStyle.sql` | `20261017090000_AddRevisionStyle` |
 | `runtime_catalog_gate` | `Persistence/Sql/RuntimeCatalogAndTrial.sql` | `20261014135000_AddRuntimeCatalogAndTrialAdmin` |
 | `scenario_authoring_gate` | `Persistence/Sql/FireInfrastructure.sql` | `20261124110000_FireInfrastructure` |
-| `scenario_web_preview_gate` | `Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql` | `20261222090000_OrganizationFloorMapAndReleaseTrial` |
+| `scenario_web_preview_gate` | `Persistence/Sql/GeometryMapPreview.sql` | `20261223130000_GeometryMapPreview` |
+| `processing_geometry_map_gate` | `Persistence/Sql/GeometryMapPreview.sql` | `20261223130000_GeometryMapPreview` |
 | `scenario_readiness_gate` | `Persistence/Sql/ExpertAssignmentFixes.sql` | `20261128150000_ExpertAssignmentFixes` |
 | `support_command_gate` | `Persistence/Sql/SupportTicketStatusCounts.sql` | `20261023120000_AddSupportTicketStatusCounts` |
 | `training_list_gate` | `Persistence/Sql/TrainingReleaseList.sql` | `20261012200000_AddTrainingReleaseList` |

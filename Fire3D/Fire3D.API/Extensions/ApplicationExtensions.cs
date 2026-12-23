@@ -117,6 +117,7 @@ public static class ApplicationExtensions
             .Validate(o => Fire3D.Application.Ifc.ProcessingWorkerOptions.IsValidLeaseSeconds(o.PackageLeaseSeconds), "ProcessingWorker PackageLeaseSeconds must be 60-900.")
             // Geometry pull: same rule; the Geometry worker on the VM leases Geometry jobs and the HTTP dispatcher skips them.
             .Validate(o => o.IsValidPullMode(o.GeometryPullEnabled), "Geometry pull requires the worker API and the Http transport.")
+            .Validate(o => !o.GeometryMap2dEnabled || o.GeometryPullEnabled, "GeometryMap2dEnabled requires GeometryPullEnabled.")
             .Validate(o => Fire3D.Application.Ifc.ProcessingWorkerOptions.IsValidLeaseSeconds(o.GeometryLeaseSeconds), "ProcessingWorker GeometryLeaseSeconds must be 60-900.")
             .ValidateOnStart();
         services.AddAuthentication().AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions,Fire3D.API.Authorization.ProcessingWorkerAuthentication>(Fire3D.API.Authorization.ProcessingWorkerAuthentication.SchemeName,_=>{});

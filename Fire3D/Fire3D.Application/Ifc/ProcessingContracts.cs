@@ -17,6 +17,7 @@ public sealed class ProcessingWorkerOptions
     public int PackageLeaseSeconds { get; set; } = 300;
     /// <summary>The Geometry (IFC) worker leases Geometry jobs itself (outbound only); the push dispatcher then skips Geometry jobs.</summary>
     public bool GeometryPullEnabled { get; set; }
+    public bool GeometryMap2dEnabled { get; set; }
     /// <summary>Lease length of pulled Geometry attempts on lease and renew (60-900 seconds); push Geometry attempts keep 60 seconds.</summary>
     public int GeometryLeaseSeconds { get; set; } = 600;
     /// <summary>
@@ -77,6 +78,9 @@ public interface IPackageStorage
     Task<(long Size, string? Sha256Hex)?> HeadAsync(string key, CancellationToken ct);
     /// <summary>Whole object when it is at most maxBytes, otherwise null.</summary>
     Task<byte[]?> ReadAsync(string key, long maxBytes, CancellationToken ct);
+    /// <summary>Runs a reader while the storage response is open, or returns null if missing or the length differs.</summary>
+    Task<T?> ReadStreamAsync<T>(string key, long sizeBytes, Func<Stream, CancellationToken, Task<T>> read, CancellationToken ct)
+        where T : class;
 }
 public sealed record SignedUpload(string Url, IReadOnlyDictionary<string, string> Headers, DateTimeOffset ExpiresAt);
 /// <summary>Pinned fet3d.package/1 files of a started learner session or playtest.</summary>

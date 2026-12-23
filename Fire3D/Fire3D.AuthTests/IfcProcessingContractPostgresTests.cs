@@ -30,12 +30,21 @@ public sealed partial class AuthIntegrationTests
     }
     private static readonly JsonSerializerOptions WorkerJson=new(JsonSerializerDefaults.Web);
     private static JsonElement WorkerInput(object value)=>JsonSerializer.SerializeToElement(value,WorkerJson);
-    private async Task<Guid> SeedVerifiedIfcRevision()
+    private async Task<Guid> SeedVerifiedIfcRevision(byte[]? bytes = null)
     {
+        bytes ??= IfcBytes;
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         var building=await SeedIfcBuilding();var fake=new IfcMemoryStorage();await using var context=BuildingContext(testConnection);
-        var flow=new IfcUploadService(new IfcUploadStore(context),fake.Storage,fake.Inspector,IfcOptions,TimeProvider.System);
-        var upload=(await flow.InitiateAsync(adminId,building,new(IfcBytes.Length,"model.ifc","v1",IfcHash),Guid.NewGuid().ToString("N"),default)).Value!;
-        fake.Put(upload.ObjectKey,IfcBytes);Assert.True((await flow.CompleteAsync(adminId,upload.RevisionId,CompleteInput(upload),default)).IsSuccess);
+        var flow=new IfcUploadService(new IfcUploadStore(context),fake.Storage,fake.Inspector,
+            Options.Create(new IfcUploadOptions { Enabled = true, MaxBytes = Math.Max(1024, bytes.Length), CleanupEnabled = true }), TimeProvider.System);
+        var pending = await flow.InitiateAsync(adminId, building,
+            new(bytes.Length, "model.ifc", "v1", hash), Guid.NewGuid().ToString("N"), default);
+        Assert.True(pending.IsSuccess, pending.Error?.Code);
+        var upload = pending.Value!;
+        fake.Put(upload.ObjectKey, bytes);
+        var done = await flow.CompleteAsync(adminId, upload.RevisionId,
+            new(upload.ObjectKey, bytes.Length, "application/octet-stream", hash, "model.ifc"), default);
+        Assert.True(done.IsSuccess, done.Error?.Code);
         return upload.RevisionId;
     }
     [PostgresFact]

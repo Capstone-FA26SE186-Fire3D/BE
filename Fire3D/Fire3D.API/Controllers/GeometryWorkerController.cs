@@ -37,6 +37,8 @@ public sealed class GeometryWorkerController(IProcessingWorkerGate gate, IPackag
         var body = new JsonObject();
         foreach (var field in Fields) body[field] = presented[field]?.DeepClone();
         body["inputs"] ??= new JsonArray();
+        if (options.Value.GeometryMap2dEnabled)
+            body["map2dSchema"] = Fire3D.Application.Scenarios.FloorMapContract.SchemaVersion;
         return Ok(body);
     }
 
