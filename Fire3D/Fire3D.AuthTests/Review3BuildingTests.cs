@@ -66,8 +66,22 @@ public sealed partial class AuthIntegrationTests
             await Exec($"SET session_replication_role=replica; INSERT INTO building_facility_confirmations SELECT * FROM jsonb_populate_record(NULL::building_facility_confirmations,'{history.Replace("'","''")}'::jsonb); INSERT INTO building_facility_confirmation_receipts SELECT * FROM jsonb_populate_record(NULL::building_facility_confirmation_receipts,'{receipt.Replace("'","''")}'::jsonb); SET session_replication_role=origin;");
             const string permissions="SELECT jsonb_build_object('owner',pg_get_userbyid(proowner),'security',prosecdef,'config',proconfig,'acl',proacl)::text FROM pg_proc WHERE oid='building_review3_gate(text,uuid,uuid,uuid,jsonb,text,bigint)'::regprocedure";
             var before=await Value(permissions);
+            await migrator.MigrateAsync("20261223130000_GeometryMapPreview");
+            // Default grants made to named browser roles survive a REVOKE FROM PUBLIC.
+            await Exec("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon,authenticated");
             await migrator.MigrateAsync();
             Assert.Equal(before,await Value(permissions));
+            foreach (var role in new[] { "anon", "authenticated" })
+            foreach (var signature in new[]
+            {
+                "organization_scenario_search(uuid,text,integer,integer)",
+                "geometry_map_backfill(uuid,jsonb)",
+                "processing_expire_attempt(uuid,uuid)",
+                "review3_facility_input(buildings,revisions)",
+                "dossier_risk_snapshot(buildings,uuid)",
+                "facility_risk_group_v1(text,integer,numeric)"
+            })
+                Assert.Equal(false, await Value($"SELECT has_function_privilege('{role}','{signature}','EXECUTE')"));
             var original = JsonNode.Parse(history)!.AsObject();
             original.Remove("risk_group");
             original.Remove("risk_rule_version");

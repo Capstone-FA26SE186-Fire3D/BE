@@ -70,10 +70,16 @@ ALTER FUNCTION facility_risk_group_v1(text,integer,numeric) OWNER TO fet3d_ifc_u
 ALTER FUNCTION review3_facility_input(buildings,revisions) OWNER TO fet3d_ifc_upload_owner;
 ALTER FUNCTION dossier_risk_snapshot(buildings,uuid) OWNER TO fet3d_ifc_upload_owner;
 REVOKE ALL ON FUNCTION facility_risk_group_v1(text,integer,numeric),review3_facility_input(buildings,revisions),dossier_risk_snapshot(buildings,uuid) FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+ FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role') LOOP
+  EXECUTE format('REVOKE ALL ON FUNCTION facility_risk_group_v1(text,integer,numeric),review3_facility_input(buildings,revisions),dossier_risk_snapshot(buildings,uuid) FROM %I',r);
+ END LOOP;
+END $$;
 
 DO $patch$
 DECLARE def text:=replace(pg_get_functiondef('public.building_review3_gate(text,uuid,uuid,uuid,jsonb,text,bigint)'::regprocedure),E'\r\n',E'\n');
- needle text:=$old$ SELECT id INTO latest_revision FROM revisions WHERE building_id=b.id ORDER BY created_at DESC,id DESC LIMIT 1;
+ -- Match the normalized pg_get_functiondef text on both Windows and Linux checkouts.
+ needle text:=replace($old$ SELECT id INTO latest_revision FROM revisions WHERE building_id=b.id ORDER BY created_at DESC,id DESC LIMIT 1;
  SELECT a.* INTO geo FROM revision_artifacts a
   JOIN processing_jobs j ON j.id=a.job_id AND j.revision_id=a.revision_id
   JOIN processing_job_attempts pa ON pa.id=a.attempt_id AND pa.processing_job_id=j.id AND j.current_attempt_id=pa.id
@@ -91,7 +97,7 @@ DECLARE def text:=replace(pg_get_functiondef('public.building_review3_gate(text,
  IF (SELECT count(*) FROM jsonb_object_keys(COALESCE(counts,'{}')))<>7 THEN counts:=NULL;END IF;
  reading:=CASE WHEN geo.id IS NULL THEN NULL ELSE jsonb_build_object('source','worker','sourceRevisionId',rev.id,'sourceAttemptId',geo.attempt_id,'counts',counts,
   'inventory',CASE WHEN counts IS NULL THEN NULL ELSE jsonb_build_object('schemaVersion','fet3d.ifc-inventory/1','source','worker','counts',counts) END) END;
- fingerprint:=fet3d_jsonb_payload_hash(jsonb_build_object('buildingVersion',(extract(epoch FROM b.updated_at)*1000000)::bigint,'declaration',declaration,'revisionId',rev.id,'latestRevisionId',latest_revision,'attemptId',geo.attempt_id,'artifactId',geo.id,'reading',reading));$old$;
+ fingerprint:=fet3d_jsonb_payload_hash(jsonb_build_object('buildingVersion',(extract(epoch FROM b.updated_at)*1000000)::bigint,'declaration',declaration,'revisionId',rev.id,'latestRevisionId',latest_revision,'attemptId',geo.attempt_id,'artifactId',geo.id,'reading',reading));$old$,E'\r\n',E'\n');
 BEGIN
  IF length(def)-length(replace(def,needle,'')) <> length(needle) THEN
    RAISE EXCEPTION 'Unexpected definition of building_review3_gate(text,uuid,uuid,uuid,jsonb,text,bigint)';
