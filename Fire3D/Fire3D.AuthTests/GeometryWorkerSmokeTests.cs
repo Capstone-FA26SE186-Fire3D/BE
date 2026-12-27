@@ -29,7 +29,12 @@ public sealed class GeometryWorkerSmokeFactAttribute : FactAttribute
 public sealed partial class AuthIntegrationTests
 {
     [GeometryWorkerSmokeFact]
-    public async Task Geometry_worker_main_exports_map_through_real_HTTP_and_storage()
+    public Task Geometry_worker_main_exports_map_through_real_HTTP_and_storage() => GeometrySmoke(false);
+
+    [GeometryWorkerSmokeFact]
+    public Task Map_backfill_exports_from_existing_real_geometry() => GeometrySmoke(true);
+
+    private async Task GeometrySmoke(bool backfill)
     {
         string Setting(string suffix) => Environment.GetEnvironmentVariable("FIRE3D_MAP_SMOKE_" + suffix)!;
         var localS3 = new Uri(Setting("S3"));
@@ -63,7 +68,7 @@ public sealed partial class AuthIntegrationTests
                 Assert.True(result.IsSuccess, result.Error?.Code);
                 var key = new string('w', 48);
                 const string toolchain = "fet3d-geometry-worker-1";
-                using var host = GeometryWorkerHost(worker, key, pull: true, storage, map2d: true, toolchain);
+                using var host = GeometryWorkerHost(worker, key, pull: true, storage, map2d: !backfill, toolchain);
                 host.UseKestrel(0);
                 using var http = host.CreateClient();
                 var work = Directory.CreateTempSubdirectory("fet3d-geometry-map-");
@@ -113,6 +118,17 @@ public sealed partial class AuthIntegrationTests
                     Assert.True(process.ExitCode == 0, log);
                     var status = await ScalarAsync($"SELECT status::text FROM processing_jobs WHERE id='{result.Value}'");
                     Assert.True(Equals("Succeeded", status), log);
+                    if (backfill)
+                    {
+                        var role = new Npgsql.NpgsqlConnectionStringBuilder(api).Username;
+                        await ExecuteAsync($"GRANT EXECUTE ON FUNCTION geometry_map_backfill(uuid,jsonb) TO {role}");
+                        var tool = new Fire3D.Tools.Backfill(api, s3, bucket, Setting("PYTHON"), Path.GetDirectoryName(Setting("WORKER"))!);
+                        Assert.Equal("READY", await tool.RunAsync(revision, "--dry-run", default));
+                        Assert.Equal("MISSING", await tool.RunAsync(revision, "--verify", default));
+                        Assert.Equal("CREATED", await tool.RunAsync(revision, "--apply", timeout.Token));
+                        Assert.Equal("VERIFIED", await tool.RunAsync(revision, "--verify", timeout.Token));
+                        Assert.Equal("VERIFIED", await tool.RunAsync(revision, "--apply", timeout.Token));
+                    }
                     var mapKey = (string?)await ScalarAsync($"SELECT object_key FROM geometry_preview_maps WHERE job_id='{result.Value}'");
                     Assert.True(mapKey is not null, log);
                     var head = await storage.HeadAsync(mapKey!, default);
