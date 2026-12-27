@@ -282,6 +282,7 @@
 | POST | /api/scenario-drafts/{draftId}/validate-state | Bearer | None | 200, 400, 403, 404 |
 | GET | /api/scenario-interactions/catalog | Bearer | None | 200 |
 | GET | /api/scenario-rubrics/catalog | Bearer | None | 200, 401, 403, 404 |
+| GET | /api/scenarios | Bearer | None | 200, 400, 401, 403 |
 | POST | /api/scenarios | Bearer | Idempotency-Key | 201, 400, 404 |
 | GET | /api/scenarios/{scenarioId} | Bearer | None | 200, 400, 403, 404 |
 | POST | /api/scenarios/{scenarioId}/draft | Bearer | Idempotency-Key | 201, 400, 404 |
