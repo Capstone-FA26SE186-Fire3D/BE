@@ -186,4 +186,5 @@
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/OrganizationFloorMapAndReleaseTrial.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.OrganizationFloorMapAndReleaseTrial.sql" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/GeometryMapPreview.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.GeometryMapPreview.sql" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/ProcessingLeaseExpirationLimit.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.ProcessingLeaseExpirationLimit.sql" /></ItemGroup>
+<ItemGroup><EmbeddedResource Include="Persistence/Sql/GeometryMapBackfill.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.GeometryMapBackfill.sql" /></ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -51,7 +51,7 @@ public sealed partial class AuthIntegrationTests
     }
 
     // Fake Geometry worker: preview_glb plus, when withMap, the optional floor_map (fet3d.map2d/1) registered like Unity#180 would.
-    private async Task<MapGeometry> SeedMapGeometry(Guid revision, bool withMap = true, Action<JsonObject>? header = null, bool reprocess = false)
+    private async Task<MapGeometry> SeedMapGeometry(Guid revision, bool withMap = true, Action<JsonObject>? header = null, bool reprocess = false, bool withMetadata = false)
     {
         // Geometry jobs are unique per revision and source hash; to simulate the revision's Geometry being accepted again, the
         // earlier job's input hash is moved aside (immutability trigger off for this fixture only) so a new job, and a newer accepted
@@ -70,6 +70,8 @@ public sealed partial class AuthIntegrationTests
             Assert.True(claimed.IsSuccess, claimed.Error?.Code);
             var attempt = claimed.Value.GetProperty("attemptId").GetGuid(); var lease = claimed.Value.GetProperty("leaseToken").GetGuid(); var prefix = claimed.Value.GetProperty("outputPrefix").GetString()!;
             var outputs = new List<object> { new { artifactType = "preview_glb", objectKey = prefix + "building.glb", sha256Hash = FloorMapGlbSha, sizeBytes = 100L, schemaVersion = "fet3d.editor/1", metadata = (JsonNode)EditorContractFixtures.Geometry(), validatorVersion = "fake", outcome = "Passed", issues = Array.Empty<object>() } };
+            if (withMetadata)
+                outputs.Add(new { artifactType = "building_metadata", objectKey = prefix + "building_metadata.json", sha256Hash = Sha("metadata"), sizeBytes = 10L, schemaVersion = "fet3d.building/1", metadata = new { }, validatorVersion = "fake", outcome = "Passed", issues = Array.Empty<object>() });
             if (withMap)
             {
                 var metadata = FloorMapHeader(revision, attempt); header?.Invoke(metadata);
