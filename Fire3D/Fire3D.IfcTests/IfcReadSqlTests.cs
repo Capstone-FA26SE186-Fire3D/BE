@@ -56,7 +56,7 @@ public sealed class IfcReadDatabase : IAsyncLifetime
             CREATE TABLE validation_issues(id uuid primary key,revision_id uuid,validation_run_id uuid,artifact_id uuid,issue_code text,severity text,status text,message text,evidence jsonb,created_at timestamptz);
             CREATE TABLE revision_artifacts(id uuid primary key,revision_id uuid,job_id uuid,attempt_id uuid,artifact_type text,sha256_hash text,metadata jsonb,is_runtime_ready boolean,created_at timestamptz);
             CREATE TABLE bim_facts(id uuid primary key,revision_id uuid,ifc_global_id text,entity_type text,property_path text,value jsonb,source_hash text,quality_flags jsonb,created_at timestamptz);
-            CREATE TABLE processing_jobs(id uuid primary key,revision_id uuid,source_document_id uuid,scenario_version_id uuid,kind text,status text,created_at timestamptz,input_hash text,current_attempt_id uuid);
+            CREATE TABLE processing_jobs(id uuid primary key,revision_id uuid,source_document_id uuid,scenario_version_id uuid,kind text,status text,created_at timestamptz,input_hash text,current_attempt_id uuid,error_message text);
             CREATE TABLE processing_job_attempts(id uuid primary key,processing_job_id uuid,input_hash text,attempt_number int,status text,toolchain_version text,started_at timestamptz,finished_at timestamptz,output_hash text,error_message text);
             """;
         await new NpgsqlCommand(ddl,db).ExecuteNonQueryAsync();
@@ -103,6 +103,7 @@ public sealed partial class IfcReadSqlTests(IfcReadDatabase database) : IClassFi
         var store=new IfcReadStore(db);
         var own=await store.GetJobAsync(database.Job,database.Tenant,default);
         Assert.NotNull(own);
+        Assert.Null(own.Job.ErrorCode);
         Assert.Equal(database.Attempt,own.CurrentAttempt?.Id);
         Assert.Equal(1,own.CurrentAttempt?.AttemptNumber);
         // BE#239: the attempt before the current one, with why it ended.

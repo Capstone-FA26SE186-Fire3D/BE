@@ -20,6 +20,7 @@ public sealed class ProcessingStreamStore(IConfiguration configuration) : IProce
         await using var connection = new NpgsqlConnection(configuration.GetConnectionString(connectionName));
         await connection.OpenAsync(ct);
         await using var command = new NpgsqlCommand($"SELECT {function}(@action,@input)::text", connection);
+        ProcessingRuntimeStore.ApplyLeaseLimit(command, configuration);
         command.Parameters.AddWithValue("action", action);
         command.Parameters.AddWithValue("input", NpgsqlDbType.Jsonb, input.GetRawText());
         using var json = JsonDocument.Parse((string)(await command.ExecuteScalarAsync(ct))!);
