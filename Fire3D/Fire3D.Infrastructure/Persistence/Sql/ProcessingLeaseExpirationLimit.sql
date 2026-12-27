@@ -22,11 +22,16 @@ LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 DECLARE n integer; cap integer:=coalesce(nullif(current_setting('fire3d.lease_limit',true),'')::integer,3);
 BEGIN
  IF cap<1 THEN RAISE EXCEPTION 'Invalid lease limit'; END IF;
- UPDATE processing_job_attempts SET status='Expired',finished_at=clock_timestamp()
- WHERE id=p_attempt AND processing_job_id=p_job AND status='Running' AND lease_until<=clock_timestamp();
- IF NOT FOUND THEN RAISE EXCEPTION 'Stale lease transition';END IF;
- UPDATE processing_jobs SET consecutive_expirations=consecutive_expirations+1
- WHERE id=p_job AND current_attempt_id=p_attempt RETURNING consecutive_expirations INTO STRICT n;
+ -- A queue may predate the migration or a lower configured limit. Never count its expiry twice.
+ SELECT consecutive_expirations INTO n FROM processing_jobs
+ WHERE id=p_job AND current_attempt_id=p_attempt AND status='Queued' FOR UPDATE;
+ IF NOT FOUND THEN
+  UPDATE processing_job_attempts SET status='Expired',finished_at=clock_timestamp()
+  WHERE id=p_attempt AND processing_job_id=p_job AND status='Running' AND lease_until<=clock_timestamp();
+  IF NOT FOUND THEN RAISE EXCEPTION 'Stale lease transition';END IF;
+  UPDATE processing_jobs SET consecutive_expirations=consecutive_expirations+1
+  WHERE id=p_job AND current_attempt_id=p_attempt AND status='Running' RETURNING consecutive_expirations INTO STRICT n;
+ END IF;
  IF n<cap THEN RETURN false;END IF;
  UPDATE processing_jobs SET status='Failed',finished_at=clock_timestamp(),error_message='WORKER_LEASE_EXHAUSTED' WHERE id=p_job;
  UPDATE processing_job_attempts SET error_message='WORKER_LEASE_EXHAUSTED' WHERE id=p_attempt;
@@ -38,6 +43,11 @@ BEGIN
 END $$;
 ALTER FUNCTION processing_expire_attempt(uuid,uuid) OWNER TO fet3d_ifc_upload_owner;
 REVOKE ALL ON FUNCTION processing_expire_attempt(uuid,uuid) FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+ FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role') LOOP
+  EXECUTE format('REVOKE ALL ON FUNCTION processing_expire_attempt(uuid,uuid) FROM %I',r);
+ END LOOP;
+END $$;
 
 DO $patch$
 DECLARE def text:=replace(pg_get_functiondef('public.processing_dispatch_gate(text,text,uuid,uuid)'::regprocedure),E'\r\n',E'\n');
@@ -56,7 +66,7 @@ BEGIN
  IF length(def)-length(replace(def,needle,'')) <> length(needle) THEN
    RAISE EXCEPTION 'Unexpected definition of processing_worker_gate_before_streams(text,uuid,jsonb)';
  END IF;
- EXECUTE replace(def,needle,$new$IF a.status='Running' THEN
+ EXECUTE replace(def,needle,$new$IF a.status='Running' OR (j.status='Queued' AND a.status='Expired' AND j.consecutive_expirations>0) THEN
    IF processing_expire_attempt(j.id,a.id) THEN RETURN jsonb_build_object('code','WORKER_LEASE_EXHAUSTED','status',409); END IF;
   END IF;$new$);
 END $patch$;
