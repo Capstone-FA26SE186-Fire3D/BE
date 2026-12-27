@@ -29,6 +29,11 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pu
 $$;
 ALTER FUNCTION organization_scenario_search(uuid,text,integer,integer) OWNER TO fet3d_ifc_upload_owner;
 REVOKE ALL ON FUNCTION organization_scenario_search(uuid,text,integer,integer) FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+ FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role') LOOP
+  EXECUTE format('REVOKE ALL ON FUNCTION organization_scenario_search(uuid,text,integer,integer) FROM %I',r);
+ END LOOP;
+END $$;
 GRANT EXECUTE ON FUNCTION organization_scenario_search(uuid,text,integer,integer) TO fire3d_api;
 DO $$ BEGIN
  IF EXISTS(SELECT FROM pg_roles WHERE rolname='fet3d_backend_executor') THEN
