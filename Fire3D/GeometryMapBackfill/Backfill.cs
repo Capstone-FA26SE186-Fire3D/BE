@@ -6,12 +6,14 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Fire3D.Application.Ifc;
 using Fire3D.Application.Scenarios;
+using Fire3D.Infrastructure.Storage;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 using NpgsqlTypes;
 
 namespace Fire3D.Tools;
 
-public sealed class Backfill(string connection, IAmazonS3 s3, string bucket, string python, string worker)
+public sealed class Backfill(string connection, IAmazonS3 s3, string bucket, string python, string worker, IPackageStorage previewStorage)
 {
     public static async Task<int> Main(string[] args)
     {
@@ -25,14 +27,22 @@ public sealed class Backfill(string connection, IAmazonS3 s3, string bucket, str
             ?? throw new InvalidOperationException($"Missing setting {name}");
         try
         {
-            using var s3 = new AmazonS3Client();
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
-            var tool = new Backfill(Env("FIRE3D_BACKFILL_DB"), s3, Env("FIRE3D_BACKFILL_BUCKET"),
+            var database = Env("FIRE3D_BACKFILL_DB");
+            if (args[2] == "--dry-run")
+            {
+                var info = await Gate(database, id, null, timeout.Token);
+                return Report(id, info["code"]!.ToString());
+            }
+            using var s3 = new AmazonS3Client();
+            var bucket = Env("FIRE3D_BACKFILL_BUCKET");
+            ArgumentException.ThrowIfNullOrWhiteSpace(bucket);
+            var storage = new S3PackageStorage(s3, new ConfigurationManager { ["AWS:BucketName"] = bucket });
+            var tool = new Backfill(database, s3, bucket,
                 args[2] == "--apply" ? Env("FIRE3D_BACKFILL_PYTHON") : "",
-                args[2] == "--apply" ? Env("FIRE3D_BACKFILL_WORKER") : "");
+                args[2] == "--apply" ? Env("FIRE3D_BACKFILL_WORKER") : "", storage);
             var result = await tool.RunAsync(id, args[2], timeout.Token);
-            Console.WriteLine($"{id} {result}");
-            return result is "READY" or "VERIFIED" or "CREATED" or "EXISTS" or "LEGACY_MAP_EXISTS" ? 0 : 1;
+            return Report(id, result);
         }
         catch (Exception ex)
         {
@@ -41,7 +51,13 @@ public sealed class Backfill(string connection, IAmazonS3 s3, string bucket, str
         }
     }
 
-    async Task<JsonNode> Gate(Guid revision, JsonNode? input, CancellationToken ct)
+    private static int Report(Guid id, string result)
+    {
+        Console.WriteLine($"{id} {result}");
+        return result is "READY" or "VERIFIED" or "CREATED" or "EXISTS" or "LEGACY_MAP_EXISTS" ? 0 : 1;
+    }
+
+    private static async Task<JsonNode> Gate(string connection, Guid revision, JsonNode? input, CancellationToken ct)
     {
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(ct);
@@ -54,7 +70,7 @@ public sealed class Backfill(string connection, IAmazonS3 s3, string bucket, str
     public async Task<string> RunAsync(Guid revision, string mode, CancellationToken ct)
     {
         if (mode is not ("--dry-run" or "--verify" or "--apply")) throw new ArgumentException(nameof(mode));
-        var info = await Gate(revision, null, ct);
+        var info = await Gate(connection, revision, null, ct);
         var code = info["code"]!.ToString();
         if (mode == "--dry-run") return code;
         if (code is not ("READY" or "EXISTS"))
@@ -74,6 +90,10 @@ public sealed class Backfill(string connection, IAmazonS3 s3, string bucket, str
         }
         async Task CheckStored(long size, string sha, JsonNode metadata)
         {
+            // The web-preview endpoint requires a full SHA-256 from HEAD, even if GET returns valid bytes.
+            var head = await previewStorage.HeadAsync(key, ct);
+            if (head is not { } stored || stored.Size != size || stored.Sha256Hex != sha)
+                throw new InvalidDataException("Web preview cannot verify the stored size or checksum.");
             using var obj = await s3.GetObjectAsync(bucket, key, ct);
             if (obj.ContentLength != size || !JsonNode.DeepEquals(await ReadMap(obj.ResponseStream, size, sha), metadata))
                 throw new InvalidDataException();
@@ -81,7 +101,9 @@ public sealed class Backfill(string connection, IAmazonS3 s3, string bucket, str
         if (code == "EXISTS")
         {
             await CheckStored(info["sizeBytes"]!.GetValue<long>(), info["sha256Hash"]!.ToString(), info["metadata"]!);
-            return "VERIFIED";
+            // An accepted attempt can change while the object is being read.
+            var current = await Gate(connection, revision, null, ct);
+            return JsonNode.DeepEquals(info, current) ? "VERIFIED" : "GEOMETRY_CHANGED";
         }
         if (mode == "--verify") return "MISSING";
         var temp = Directory.CreateTempSubdirectory("fet3d-map-");
@@ -115,7 +137,7 @@ public sealed class Backfill(string connection, IAmazonS3 s3, string bucket, str
                 // A concurrent run or an interrupted registration may have written this exact object.
             }
             await CheckStored(map.Length, sha, metadata);
-            var saved = await Gate(revision, new JsonObject {
+            var saved = await Gate(connection, revision, new JsonObject {
                 ["context"] = ctx.DeepClone(), ["metadata"] = metadata, ["sha256Hash"] = sha, ["sizeBytes"] = map.Length
             }, ct);
             return saved["code"]!.ToString();

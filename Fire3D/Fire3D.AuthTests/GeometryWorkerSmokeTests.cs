@@ -122,12 +122,19 @@ public sealed partial class AuthIntegrationTests
                     {
                         var role = new Npgsql.NpgsqlConnectionStringBuilder(api).Username;
                         await ExecuteAsync($"GRANT EXECUTE ON FUNCTION geometry_map_backfill(uuid,jsonb) TO {role}");
-                        var tool = new Fire3D.Tools.Backfill(api, s3, bucket, Setting("PYTHON"), Path.GetDirectoryName(Setting("WORKER"))!);
+                        var tool = new Fire3D.Tools.Backfill(api, s3, bucket, Setting("PYTHON"), Path.GetDirectoryName(Setting("WORKER"))!, storage);
                         Assert.Equal("READY", await tool.RunAsync(revision, "--dry-run", default));
                         Assert.Equal("MISSING", await tool.RunAsync(revision, "--verify", default));
                         Assert.Equal("CREATED", await tool.RunAsync(revision, "--apply", timeout.Token));
                         Assert.Equal("VERIFIED", await tool.RunAsync(revision, "--verify", timeout.Token));
                         Assert.Equal("VERIFIED", await tool.RunAsync(revision, "--apply", timeout.Token));
+                        // A good body without a matching HEAD checksum is unusable by the web preview API.
+                        var missingChecksum = new FakePackageStorage();
+                        var storedKey = (string)(await ScalarAsync($"SELECT object_key FROM geometry_preview_maps WHERE job_id='{result.Value}'"))!;
+                        missingChecksum.Objects[storedKey] = (await storage.ReadAsync(storedKey, 96L * 1024 * 1024, default))!;
+                        missingChecksum.WithoutChecksum.Add(storedKey);
+                        var rejected = new Fire3D.Tools.Backfill(api, s3, bucket, "", "", missingChecksum);
+                        await Assert.ThrowsAsync<InvalidDataException>(() => rejected.RunAsync(revision, "--verify", timeout.Token));
                     }
                     var mapKey = (string?)await ScalarAsync($"SELECT object_key FROM geometry_preview_maps WHERE job_id='{result.Value}'");
                     Assert.True(mapKey is not null, log);
@@ -141,6 +148,19 @@ public sealed partial class AuthIntegrationTests
                     Assert.NotEmpty(json.RootElement.GetProperty("floors").EnumerateArray());
                     await AssertGeometryMapTicket(revision, result.Value, storage, map!);
                     Assert.Equal(2L, await ScalarAsync($"SELECT count(*) FROM revision_artifacts WHERE job_id='{result.Value}'"));
+                    if (backfill)
+                    {
+                        // Change the registration during storage I/O. Even identical bytes cannot verify an old ticket.
+                        async Task<(long Size, string? Sha256Hex)?> ChangeRegistration()
+                        {
+                            await ExecuteAsync($"UPDATE geometry_preview_maps SET id=gen_random_uuid() WHERE job_id='{result.Value}'");
+                            return head;
+                        }
+                        var changed = ResetProxy.For<IPackageStorage>((method, _) =>
+                            method == nameof(IPackageStorage.HeadAsync) ? ChangeRegistration() : throw new NotSupportedException());
+                        var verifier = new Fire3D.Tools.Backfill(api, s3, bucket, "", "", changed);
+                        Assert.Equal("GEOMETRY_CHANGED", await verifier.RunAsync(revision, "--verify", timeout.Token));
+                    }
                 }
                 finally { work.Delete(recursive: true); }
             });

@@ -13,9 +13,10 @@ Reserve local temporary disk space for the original GLB and metadata. The operat
     dotnet run --project Fire3D/GeometryMapBackfill -- --revision-id UUID --verify
 
 Use the source revision UUID of the saved scenario. Check that its geometry artifact and hash are still accepted.
-Dry run reads the database only. READY means required records exist. Apply verifies byte sizes and hashes and runs only the map exporter.
+Dry run reads the database only and requires just FIRE3D_BACKFILL_DB. READY means required records exist. Apply verifies byte sizes and hashes and runs only the map exporter.
 EXISTS or VERIFIED means the existing map is retained. LEGACY_MAP_EXISTS leaves old floor_map artifacts alone.
-The tool checks the uploaded bytes before registration. A failed write leaves no map record.
+Before registration and verification the tool checks both the uploaded bytes and the full SHA-256 returned by HEAD, as required by web preview.
+Verification also rechecks the accepted attempt after downloading the map. A failed write leaves no map record.
 After an interrupted registration, repeat apply with the same inputs. A differing object or changed Geometry context must be investigated.
 Do not remove a conflicting object without checking who owns it. No job, release or validation record needs a reset.
 Verify the old version with its owning OrganizationUser via GET /api/scenario-versions/{id}/web-preview and compare 3D artifact, hash and release before and after.
