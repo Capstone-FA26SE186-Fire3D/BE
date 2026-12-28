@@ -26,14 +26,14 @@ public sealed class Review3RiskTests
     [InlineData("Apartment", 7)]
     [InlineData("School", 5)]
     public void Review3_floors_can_prove_highest_risk_without_area(string type, int floors)
-        => Assert.Equal("Group1", BuildingRiskGroup.Compute(type, floors, null));
+        => Assert.Equal("Group1", LegacyRiskReference.Compute(type, floors, null));
     [Theory]
     [InlineData("Apartment", 1)]
     [InlineData("Apartment", 5)]
     [InlineData("School", 1)]
     [InlineData("School", 3)]
     public void Review3_missing_area_is_unknown_unless_highest_group_proven(string type, int floors)
-        => Assert.Null(BuildingRiskGroup.Compute(type, floors, null));
+        => Assert.Null(LegacyRiskReference.Compute(type, floors, null));
 }
 public sealed partial class AuthIntegrationTests
 {
@@ -414,7 +414,7 @@ public sealed partial class AuthIntegrationTests
         var n = 0;
         while (await reader.ReadAsync())
         {
-            Assert.Equal(BuildingRiskGroup.Compute(reader.GetString(0),reader.GetInt32(1),reader.IsDBNull(2) ? null : reader.GetDecimal(2)),
+            Assert.Equal(LegacyRiskReference.Compute(reader.GetString(0),reader.GetInt32(1),reader.IsDBNull(2) ? null : reader.GetDecimal(2)),
                 reader.IsDBNull(3) ? null : reader.GetString(3));
             n++;
         }

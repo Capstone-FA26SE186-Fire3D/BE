@@ -5,7 +5,7 @@ namespace Fire3D.Application.Buildings;
 public sealed record CreateBuildingContactRequest(string ContactName, string? ContactRole, string? Phone, string? Email, bool IsPrimary);
 public sealed record CreateBuildingLocationRequest(string? Address, string? City, string? District, decimal? Latitude, decimal? Longitude, string? Geojson, string? ProvinceCode = null, string? WardCode = null);
 
-/// <summary>buildingType: Apartment or School (BE#212). The PC06 facility fields are optional; riskGroup is computed by the server.</summary>
+/// <summary>buildingType: active code from GET /api/building-categories. The PC06 facility fields are optional; riskGroup is computed by the server.</summary>
 public sealed record CreateBuildingRequest(
     string Name,
     string? BuildingType,
@@ -20,7 +20,7 @@ public sealed record CreateBuildingRequest(
     IReadOnlyList<EmergencyContact>? EmergencyContacts = null);
 
 /// <summary>Replaces the editable fields, including the PC06 facility fields (omitted ones are cleared). buildingType must be chosen again
-/// for a legacy Building whose type was not Apartment or School.</summary>
+/// when the declaration is incomplete.</summary>
 public sealed record UpdateBuildingRequest(
     string Name,
     string? BuildingType,

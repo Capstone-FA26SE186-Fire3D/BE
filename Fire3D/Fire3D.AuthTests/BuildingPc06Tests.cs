@@ -26,10 +26,10 @@ public sealed class BuildingPc06RuleTests
     [InlineData("School", 1, 1500.0, "Group2")]
     [InlineData("School", 2, 1499.99, "BelowThreshold")]
     public void Risk_group_follows_the_decree_thresholds(string type, int floors, double? area, string? expected) =>
-        Assert.Equal(expected, BuildingRiskGroup.Compute(type, floors, area is null ? null : (decimal)area.Value));
+        Assert.Equal(expected, LegacyRiskReference.Compute(type, floors, area is null ? null : (decimal)area.Value));
 
     [Fact]
-    public void Risk_group_needs_a_building_type() => Assert.Null(BuildingRiskGroup.Compute(null, 10, 10000m));
+    public void Risk_group_needs_a_building_type() => Assert.Null(LegacyRiskReference.Compute(null, 10, 10000m));
 
     [Fact]
     public void Facility_fields_are_validated()

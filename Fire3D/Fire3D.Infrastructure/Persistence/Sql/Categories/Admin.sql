@@ -68,12 +68,20 @@ BEGIN
  RETURN blockers;
 END $$;
 
+CREATE OR REPLACE FUNCTION bc265_selectable(p_code text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+ SELECT EXISTS(SELECT 1 FROM building_categories WHERE code=p_code AND is_active)
+    AND cardinality(bc265_blockers(p_code))=0
+$$;
+
 CREATE FUNCTION bc265_category(c building_categories,admin_view boolean) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE live building_category_versions:=bc265_current(c.code); latest building_category_versions; data jsonb;
 BEGIN
  data:=jsonb_build_object('code',c.code,'label',c.label,'ruleKey',c.rule_key,'isActive',c.is_active,
  'version',c.version,'etag','"'||c.version||'"','scopeNote',live.rules->'scopeNote','calculation',live.rules->'calculation');
- IF NOT admin_view THEN RETURN data; END IF;
+ IF NOT admin_view THEN
+  RETURN data||jsonb_build_object('isActive',c.is_active AND cardinality(bc265_blockers(c.code))=0);
+ END IF;
  SELECT * INTO latest FROM building_category_versions WHERE category_code=c.code ORDER BY number DESC LIMIT 1;
  RETURN data||jsonb_build_object('approved',bc265_version(live),'latest',bc265_version(latest),'activationBlockers',bc265_blockers(c.code));
 END $$;

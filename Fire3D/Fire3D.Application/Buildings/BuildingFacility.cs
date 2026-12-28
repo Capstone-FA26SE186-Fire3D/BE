@@ -9,32 +9,8 @@ public sealed record OnSiteForce(int TeamSize, string? LeaderName, string? Leade
 /// <summary>An emergency contact of the facility (e.g. the local fire police station).</summary>
 public sealed record EmergencyContact(string Name, string Phone, string? Role = null);
 
-/// <summary>BE#212: the two building types of Flow 1 PC06.</summary>
-public static class BuildingTypes
-{
-    public const string Apartment = "Apartment";
-    public const string School = "School";
-    public static readonly string[] All = [Apartment, School];
-}
-
-/// <summary>
-/// Risk group of Phụ lục II Nghị định 105/2025/NĐ-CP, computed from type, storeys and total floor area; null without a type.
-/// Apartment: Group1 from 7 storeys or 3,000 m², Group2 from 5 storeys or 1,000 m². School: Group1 from 5 storeys or 3,000 m²,
-/// Group2 from 3 storeys or 1,500 m². Below both: BelowThreshold.
-/// </summary>
 public static class BuildingRiskGroup
 {
-    public const string Group1 = "Group1", Group2 = "Group2", BelowThreshold = "BelowThreshold";
-
-    // Frozen reference for parity tests of the imported Review 3 rules only.
-    public static string? Compute(string? buildingType, int totalFloors, decimal? floorAreaSquareMeters) => buildingType switch
-    {
-        BuildingTypes.Apartment => totalFloors >= 7 || floorAreaSquareMeters >= 3000m ? Group1
-            : floorAreaSquareMeters is null ? null : totalFloors >= 5 || floorAreaSquareMeters >= 1000m ? Group2 : BelowThreshold,
-        BuildingTypes.School => totalFloors >= 5 || floorAreaSquareMeters >= 3000m ? Group1
-            : floorAreaSquareMeters is null ? null : totalFloors >= 3 || floorAreaSquareMeters >= 1500m ? Group2 : BelowThreshold,
-        _ => null
-    };
     public static string[] MissingFields(string? type, string? group, decimal? area)
     {
         if (group is not null) return [];

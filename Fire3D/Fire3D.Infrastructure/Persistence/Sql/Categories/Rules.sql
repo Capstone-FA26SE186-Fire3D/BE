@@ -5,7 +5,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
  SELECT v FROM building_category_versions v
  WHERE v.category_code=p_code AND v.status='Approved'
  AND v.effective_date <= (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
- ORDER BY v.effective_date DESC,v.number DESC LIMIT 1
+ ORDER BY v.number DESC LIMIT 1
 $$;
 
 CREATE FUNCTION bc265_calculate(r jsonb,f integer,a numeric) RETURNS text
@@ -40,9 +40,3 @@ BEGIN
  IF array_length(string_to_array(d,'RETURN ''{}'';'),1)-1<>3 THEN RAISE EXCEPTION 'Unexpected dossier snapshot'; END IF;
  EXECUTE replace(d,'RETURN ''{}'';', $new$RETURN jsonb_build_object('riskGroup',bc265_risk(b.building_type::text,b.total_floors,b.floor_area_square_meters));$new$);
 END $patch$;
-
-CREATE FUNCTION bc265_selectable(p_code text) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
- SELECT EXISTS(SELECT 1 FROM building_categories WHERE code=p_code AND is_active)
-    AND (bc265_current(p_code)).id IS NOT NULL
-$$;
