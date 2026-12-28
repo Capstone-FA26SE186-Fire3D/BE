@@ -19,7 +19,7 @@ namespace Fire3D.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AdminExpertReviewsController(IExpertReviews reviews) : ControllerBase
 {
-    /// <summary>Thẩm định items with their assignee. kind: Scenario | Infrastructure; status: Submitted (default) | Approved | Rejected;
+    /// <summary>Thẩm định items with their assignee. kind: Scenario | Infrastructure | BuildingCategory; status: Submitted (default) | Approved | Rejected;
     /// assigneeId: one expert's items; organizationId: one organization's items (BE#247).</summary>
     /// <remarks>Same item shape and order as GET /api/expert/reviews (assigneeId, assigneeName, assignedAt). pageSize 1-100, default 20.</remarks>
     [HttpGet("/api/admin/reviews")]

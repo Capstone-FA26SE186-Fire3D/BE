@@ -51,6 +51,7 @@ public sealed class ContentGates(Fire3DDbContext db) : IContentGates
             "LEARN_VERSION_PUBLISHED" or "LIBRARY_VERSION_PUBLISHED" => "Published versions are immutable; create a new version.",
             "LEARN_POST_DELETED" => "Restore the post first.",
             "SLUG_EXISTS" => "The slug is already used.",
+            "TEMPLATE_IN_USE" => "Replace the linked template or disable the building category before hiding this item.",
             "LIBRARY_CODE_EXISTS" => "The library code is already used.",
             "LIBRARY_CAPABILITY_UNSUPPORTED" => "Every required capability must be offered by an active runtime catalog version.",
             _ => "Content request was rejected."

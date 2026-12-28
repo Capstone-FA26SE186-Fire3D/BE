@@ -110,5 +110,3 @@ SELECT code,1,label,jsonb_build_object(
  ELSE 'Chung cư dùng để ở. Chưa hỗ trợ chung cư có trung tâm thương mại, siêu thị, chợ hoặc nhà trẻ từ 50 cháu hay 500 m².' END
 ),date '2025-07-01','Approved',clock_timestamp(),true
 FROM building_categories WHERE code IN ('School','Apartment');
-
-

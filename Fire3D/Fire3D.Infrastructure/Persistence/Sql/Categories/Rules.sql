@@ -12,10 +12,10 @@ CREATE FUNCTION bc265_calculate(r jsonb,f integer,a numeric) RETURNS text
 LANGUAGE sql IMMUTABLE AS $$
  SELECT CASE
  WHEN r IS NULL THEN NULL
- WHEN (r->>'calculation'='FloorsOrArea' AND f >= (r#>>'{group1,floors}')::integer)
+ WHEN (r->>'calculation'='FloorsOrArea' AND f >= (r#>>'{group1,floors}')::numeric)
    OR a >= (r#>>'{group1,areaSquareMeters}')::numeric THEN 'Group1'
  WHEN a IS NULL THEN NULL
- WHEN (r->>'calculation'='FloorsOrArea' AND f >= (r#>>'{group2,floors}')::integer)
+ WHEN (r->>'calculation'='FloorsOrArea' AND f >= (r#>>'{group2,floors}')::numeric)
    OR a >= (r#>>'{group2,areaSquareMeters}')::numeric THEN 'Group2'
  ELSE 'BelowThreshold' END
 $$;
@@ -35,8 +35,10 @@ BEGIN
 END $$;
 
 DO $patch$
-DECLARE d text:=pg_get_functiondef('public.dossier_risk_snapshot(buildings,uuid)'::regprocedure);
+DECLARE d text:=pg_get_functiondef('public.plan_dossier_gate(text,uuid,uuid,uuid,jsonb,text,bigint)'::regprocedure);
 BEGIN
- IF array_length(string_to_array(d,'RETURN ''{}'';'),1)-1<>3 THEN RAISE EXCEPTION 'Unexpected dossier snapshot'; END IF;
- EXECUTE replace(d,'RETURN ''{}'';', $new$RETURN jsonb_build_object('riskGroup',bc265_risk(b.building_type::text,b.total_floors,b.floor_area_square_meters));$new$);
+ -- The right-hand snapshot wins even when the original group was null.
+ EXECUTE bc265_replace(d,'|| dossier_risk_snapshot(b,f.revision_id)',
+  $new$|| jsonb_build_object('riskGroup',bc265_risk(b.building_type::text,b.total_floors,b.floor_area_square_meters))
+       || dossier_risk_snapshot(b,f.revision_id)$new$);
 END $patch$;

@@ -49,9 +49,9 @@ public sealed class BuildingPc06RuleTests
 
 public sealed partial class AuthIntegrationTests
 {
-    // BE#212 acceptance through the API: only Apartment/School, server-computed risk group, facility fields round trip.
+    // With just the imported rules, an unknown category is rejected. Both original types still round trip.
     [PostgresFact]
-    public async Task Buildings_take_only_apartment_or_school_and_report_the_risk_group()
+    public async Task Buildings_reject_unknown_categories_and_report_the_risk_group()
     {
         var tenant = await SeedAiTenant();
         using var org = await RoleClient("OrganizationUser", tenant.Org);

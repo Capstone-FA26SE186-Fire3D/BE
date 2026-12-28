@@ -144,6 +144,21 @@ public sealed class BuildingReviewController(IBuildingReviewStore store) : Contr
             else if (BuildingEtag.TryParse(tag, out var parsed)) expected = parsed;
             else return Failure("VALIDATION_ERROR", "If-Match must be a quoted version.", 400);
         }
+        // PostgreSQL jsonb cannot store U+0000. Report the original form
+        // path rather than letting a malformed text field fail at the DB.
+        if (action is "PutCategory" or "CreateCategory" or "SubmitCategory")
+        {
+            var obj = JsonSerializer.SerializeToElement(input, JsonSerializerOptions.Web);
+            foreach (var path in new[] { "label", "ruleKey", "scopeNote", "legal.document", "legal.section", "legal.effectiveDate", "legal.sourceUrl" })
+            {
+                var field = obj;
+                foreach (var part in path.Split('.'))
+                    if (field.ValueKind != JsonValueKind.Object || !field.TryGetProperty(part, out field)) break;
+                if (field.ValueKind == JsonValueKind.String && field.GetString()!.Contains('\0'))
+                    return Failure(new AuthError("VALIDATION_ERROR", "Unsupported character.", 422,
+                        new Dictionary<string, string[]> { [path] = ["Remove the NUL character."] }));
+            }
+        }
         var result = await store.ExecuteAsync(action, User.GetActorId(), User.GetSessionFamilyId(), building, input, key, expected, ct);
         if (!result.IsSuccess) return Failure(result.Error!);
         if (result.Value.TryGetProperty("etag", out var etag)) Response.Headers.ETag = etag.GetString();

@@ -4,7 +4,7 @@ using Fire3D.Application.Authentication;
 namespace Fire3D.Application.Buildings;
 
 public sealed record BuildingCategoryRequest(string Label, bool IsActive, string? RuleKey);
-public sealed record CategoryThreshold(int? Floors, decimal? AreaSquareMeters);
+public sealed record CategoryThreshold(decimal? Floors, decimal? AreaSquareMeters);
 public sealed record CategoryLegal(string? Document, string? Section, string? EffectiveDate, string? SourceUrl);
 public sealed record CategoryRulesRequest(string? Calculation, CategoryThreshold? Group1, CategoryThreshold? Group2,
     CategoryLegal? Legal, string? ScopeNote);

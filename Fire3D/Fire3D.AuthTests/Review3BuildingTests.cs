@@ -189,6 +189,20 @@ public sealed partial class AuthIntegrationTests
         var paths=root.GetProperty("paths");
         foreach(var path in new[]{"/api/building-categories","/api/admin/building-categories","/api/address-catalog/provinces","/api/address-catalog/wards","/api/buildings/{id}/facility-confirmations"})
             Assert.True(paths.GetProperty(path).TryGetProperty("get",out _));
+        foreach (var (path, method, headers) in new[]
+        {
+            ("/api/admin/building-categories", "post", new[] { "Idempotency-Key" }),
+            ("/api/admin/building-categories/{code}/versions", "post", new[] { "If-Match", "Idempotency-Key" }),
+            ("/api/admin/building-categories/{code}/templates", "put", new[] { "If-Match" })
+        })
+        {
+            var operation = paths.GetProperty(path).GetProperty(method);
+            foreach (var header in headers)
+                Assert.Contains(operation.GetProperty("parameters").EnumerateArray(), p =>
+                    p.GetProperty("name").GetString() == header && p.GetProperty("required").GetBoolean());
+            Assert.True(operation.GetProperty("responses").GetProperty(method == "post" ? "201" : "200")
+                .GetProperty("headers").TryGetProperty("ETag",out _));
+        }
         var confirm=paths.GetProperty("/api/buildings/{id}/facility-confirmations").GetProperty("post");
         foreach(var header in new[]{"If-Match","Idempotency-Key"})
             Assert.Contains(confirm.GetProperty("parameters").EnumerateArray(),p=>p.GetProperty("name").GetString()==header && p.GetProperty("required").GetBoolean());
@@ -408,7 +422,7 @@ public sealed partial class AuthIntegrationTests
         await using var connection = new NpgsqlConnection(testConnection);
         await connection.OpenAsync();
         await using var cmd = new NpgsqlCommand("""
-            SELECT kind,floors,area,facility_risk_group_v1(kind,floors,area)
+            SELECT kind,floors,area,facility_risk_group_v1(kind,floors,area),bc265_risk(kind,floors,area)
             FROM unnest(ARRAY['School','Apartment','Other']) kind
             CROSS JOIN generate_series(1,8) floors
             CROSS JOIN unnest(ARRAY[NULL,999.99,1000,1000.01,1499.99,1500,1500.01,2999.99,3000,3000.01]) area
@@ -419,6 +433,7 @@ public sealed partial class AuthIntegrationTests
         {
             Assert.Equal(LegacyRiskReference.Compute(reader.GetString(0),reader.GetInt32(1),reader.IsDBNull(2) ? null : reader.GetDecimal(2)),
                 reader.IsDBNull(3) ? null : reader.GetString(3));
+            Assert.Equal(reader.GetValue(3), reader.GetValue(4));
             n++;
         }
         Assert.Equal(240, n);
@@ -450,7 +465,7 @@ public sealed partial class AuthIntegrationTests
     }
 
     [PostgresFact]
-    public async Task Review3_catalog_admin_uses_etag_and_disallows_new_supported_category()
+    public async Task Review3_catalog_admin_uses_etag_and_disallows_creating_categories_via_put()
     {
         using var admin = await RoleClient("PlatformAdmin");
         var catalog = await admin.GetFromJsonAsync<JsonElement>("/api/admin/building-categories");

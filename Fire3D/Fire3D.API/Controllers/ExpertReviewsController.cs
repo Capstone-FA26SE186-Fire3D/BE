@@ -21,7 +21,7 @@ namespace Fire3D.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ExpertReviewsController(IExpertReviews reviews) : ControllerBase
 {
-    /// <summary>The thẩm định queue. kind: Scenario | Infrastructure (both when omitted); status: Submitted (default) | Approved | Rejected;
+    /// <summary>The thẩm định queue. kind: Scenario | Infrastructure | BuildingCategory (all when omitted); status: Submitted (default) | Approved | Rejected;
     /// assignee: me (default, items assigned to you) | all (every item; items of other experts are read-only).</summary>
     /// <remarks>Submitted items are oldest first; decided items newest decision first. pageSize 1-100, default 20. Items carry assigneeId,
     /// assigneeName and assignedAt.</remarks>

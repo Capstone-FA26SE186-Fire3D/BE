@@ -11,5 +11,11 @@ Old rows have nulls for both. Replays of original receipts preserve their origin
 GET /api/buildings/{id}/plan-dossier returns hazard.confirmationId and hazard.riskRuleVersion with the saved group
 while the selected revision and source fingerprint remain current. A current legacy confirmation keeps its unknown group.
 Without a current confirmation for the selected source, the dossier uses the current building declaration and live rules.
-On a rule update introduce a new rule function and identifier, switch the confirmation write path, and retain previous history.
-Category approval and activation of additional building types remain outside part 1.
+
+## Reviewed categories (#265, part 2)
+
+Apply `20261228130000_ReviewedBuildingCategories` after `20261227130000_ConfirmedBuildingRiskGroup` and before deploying the new API.
+The migration imports the two existing rules, preserves hidden states and adds a nullable category_version_id to confirmations.
+New confirmations keep the baseline identifier above for the imported rules. Later rules use the immutable version UUID.
+The confirmation ETag changes when the effective rule changes. Old confirmations remain current until their source changes.
+See [the admin and FE handoff](building-category-review.md) for the review and activation flows.
