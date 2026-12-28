@@ -189,4 +189,7 @@
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/GeometryMapBackfill.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.GeometryMapBackfill.sql" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/OrganizationScenarioSearch.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.OrganizationScenarioSearch.sql" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="Persistence/Sql/ConfirmedBuildingRiskGroup.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.ConfirmedBuildingRiskGroup.sql" /></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Persistence/Sql/Categories/*.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.Categories.%(Filename).sql" />
+  </ItemGroup>
 </Project>
