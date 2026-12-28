@@ -13,7 +13,7 @@ public sealed class ExpertReviews(Fire3DDbContext db, IEditorPreviewStore previe
     public async Task<AuthResult<PageResponse<ExpertReviewItem>>> ListAsync(Guid actor, Guid? family, ExpertReviewFilter filter, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
-        if (filter.Kind is not null and not ("Scenario" or "Infrastructure")) errors["kind"] = ["Use Scenario or Infrastructure."];
+        if (filter.Kind is not null and not ("Scenario" or "Infrastructure" or "BuildingCategory")) errors["kind"] = ["Use Scenario, Infrastructure or BuildingCategory."];
         if (filter.Status is not null and not ("Submitted" or "Approved" or "Rejected")) errors["status"] = ["Use Submitted, Approved or Rejected."];
         if (filter.Page < 1) errors["page"] = ["Page must be at least 1."];
         if (filter.PageSize is < 1 or > 100) errors["pageSize"] = ["Page size must be 1-100."];
@@ -64,7 +64,7 @@ public sealed class ExpertReviews(Fire3DDbContext db, IEditorPreviewStore previe
     public async Task<AuthResult<PageResponse<ExpertReviewItem>>> AdminListAsync(Guid actor, Guid? family, AdminReviewFilter filter, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
-        if (filter.Kind is not null and not ("Scenario" or "Infrastructure")) errors["kind"] = ["Use Scenario or Infrastructure."];
+        if (filter.Kind is not null and not ("Scenario" or "Infrastructure" or "BuildingCategory")) errors["kind"] = ["Use Scenario, Infrastructure or BuildingCategory."];
         if (filter.Status is not null and not ("Submitted" or "Approved" or "Rejected")) errors["status"] = ["Use Submitted, Approved or Rejected."];
         if (filter.Page < 1) errors["page"] = ["Page must be at least 1."];
         if (filter.PageSize is < 1 or > 100) errors["pageSize"] = ["Page size must be 1-100."];

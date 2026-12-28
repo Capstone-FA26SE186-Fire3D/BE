@@ -12,14 +12,20 @@ namespace Fire3D.Application.Expert;
 /// Infrastructure: the version's revision). DecidedBy names the expert who decided. AssigneeId/AssigneeName/AssignedAt name the expert the
 /// item is assigned to (BE#242, round-robin at submission; null while no expert was available); only the assignee decides it.
 /// </summary>
-public sealed record ExpertReviewItem(Guid ReviewId, string Kind, string Status, long Revision, Guid? ScenarioVersionId, Guid RevisionId,
+public sealed record ExpertReviewItem(Guid ReviewId, string Kind, string Status, long Revision, Guid? ScenarioVersionId, Guid? RevisionId,
     string? ContentHash, string? RubricHash, Guid SubmittedBy, string? SubmittedByName, DateTimeOffset SubmittedAt,
     Guid? DecidedBy, string? DecidedByName, DateTimeOffset? DecidedAt, string? Reason,
-    Guid OrganizationId, string OrganizationName, Guid BuildingId, string BuildingName, Guid? ScenarioId, string? ScenarioName, int VersionNumber,
-    Guid? InfrastructureId = null, Guid? AssigneeId = null, string? AssigneeName = null, DateTimeOffset? AssignedAt = null);
+    Guid? OrganizationId, string? OrganizationName, Guid? BuildingId, string? BuildingName, Guid? ScenarioId, string? ScenarioName, int VersionNumber,
+    Guid? InfrastructureId = null, Guid? AssigneeId = null, string? AssigneeName = null, DateTimeOffset? AssignedAt = null,
+    string? CategoryLabel = null);
+public sealed record ExpertReviewPage(IReadOnlyList<ExpertReviewItem> Items, int TotalCount, int Page, int PageSize)
+{
+    public string[] SupportedKinds => ["Scenario", "Infrastructure", "BuildingCategory"];
+}
+
 /// <summary>Frozen content under thẩm định, read-only. Scenario: state snapshot (scenario objects and its infrastructure items), rubric,
 /// objectives, instructions. Infrastructure: Content = {geometry, runtimeVersion, items}; the other fields are null.</summary>
-public sealed record ExpertReviewDetail(ExpertReviewItem Review, JsonNode? Content, JsonNode? Rubric, JsonNode? LearningObjectives, string? LearnerInstructions);
+public sealed record ExpertReviewDetail(ExpertReviewItem Review, JsonNode? Content, JsonNode? Rubric, JsonNode? LearningObjectives, string? LearnerInstructions, JsonNode? BuildingCategory = null);
 public sealed record ExpertRejectRequest(string? Reason);
 /// <summary>Assignee: me (default, the items assigned to the caller) or all (BE#242).</summary>
 public sealed record ExpertReviewFilter(string? Kind = null, string? Status = null, int Page = 1, int PageSize = 20, string? Assignee = null);
