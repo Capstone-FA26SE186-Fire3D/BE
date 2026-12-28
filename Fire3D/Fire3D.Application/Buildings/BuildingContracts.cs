@@ -55,8 +55,8 @@ public sealed record BuildingResponse(
     IReadOnlyList<EmergencyContact>? EmergencyContacts = null,
     Guid? SignedPlanDocumentId = null)
 {
-    public string RiskStatus => BuildingRiskGroup.Status(BuildingType, TotalFloors, FloorAreaSquareMeters);
-    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
+    public string RiskStatus => RiskGroup is null ? "Incomplete" : "Complete";
+    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, RiskGroup, FloorAreaSquareMeters);
 }
 
 public sealed record BuildingSummaryResponse(
@@ -70,8 +70,8 @@ public sealed record BuildingSummaryResponse(
     string? RiskGroup = null,
     decimal? FloorAreaSquareMeters = null)
 {
-    public string RiskStatus => BuildingRiskGroup.Status(BuildingType, TotalFloors, FloorAreaSquareMeters);
-    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
+    public string RiskStatus => RiskGroup is null ? "Incomplete" : "Complete";
+    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, RiskGroup, FloorAreaSquareMeters);
 }
 
 public sealed record BuildingFilter(int Page, int PageSize, string? Search, bool? IsActive);

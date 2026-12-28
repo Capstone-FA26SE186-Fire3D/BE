@@ -26,6 +26,7 @@ public static class BuildingRiskGroup
 {
     public const string Group1 = "Group1", Group2 = "Group2", BelowThreshold = "BelowThreshold";
 
+    // Frozen reference for parity tests of the imported Review 3 rules only.
     public static string? Compute(string? buildingType, int totalFloors, decimal? floorAreaSquareMeters) => buildingType switch
     {
         BuildingTypes.Apartment => totalFloors >= 7 || floorAreaSquareMeters >= 3000m ? Group1
@@ -34,12 +35,11 @@ public static class BuildingRiskGroup
             : floorAreaSquareMeters is null ? null : totalFloors >= 3 || floorAreaSquareMeters >= 1500m ? Group2 : BelowThreshold,
         _ => null
     };
-    public static string Status(string? type, int floors, decimal? area) => Compute(type, floors, area) is null ? "Incomplete" : "Complete";
-    public static string[] MissingFields(string? type, int floors, decimal? area)
+    public static string[] MissingFields(string? type, string? group, decimal? area)
     {
-        if (Compute(type, floors, area) is not null) return [];
-        return BuildingTypes.All.Contains(type ?? "") ? ["floorAreaSquareMeters"]
-            : area is null ? ["buildingType", "floorAreaSquareMeters"] : ["buildingType"];
+        if (group is not null) return [];
+        if (!string.IsNullOrEmpty(type) && area is null) return ["floorAreaSquareMeters"];
+        return area is null ? ["buildingType", "floorAreaSquareMeters"] : ["buildingType"];
     }
 
 }

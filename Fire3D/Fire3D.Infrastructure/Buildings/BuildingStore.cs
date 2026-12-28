@@ -9,12 +9,19 @@ namespace Fire3D.Infrastructure.Buildings;
 
 public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
 {
-    public Task<Building?> FindBuildingAsync(Guid id, Guid? organizationId, CancellationToken ct) =>
-        db.Buildings
+    public async Task<Building?> FindBuildingAsync(Guid id, Guid? organizationId, CancellationToken ct)
+    {
+        var row = await db.Buildings
             .Include(x => x.BuildingLocation)
             .Include(x => x.BuildingContact)
             .AsNoTracking()
-            .SingleOrDefaultAsync(x => x.Id == id && (organizationId == null || x.OrganizationId == organizationId) && x.DeletedAt == null, ct);
+            .Where(x => x.Id == id && (organizationId == null || x.OrganizationId == organizationId) && x.DeletedAt == null)
+            .Select(x => new { Building = x, Risk = Fire3DDbContext.CurrentBuildingRisk(x.BuildingType, x.TotalFloors, x.FloorAreaSquareMeters) })
+            .SingleOrDefaultAsync(ct);
+        if (row is null) return null;
+        row.Building.CurrentRiskGroup = row.Risk;
+        return row.Building;
+    }
 
     public async Task<PageResponse<BuildingSummaryResponse>> ListBuildingsAsync(Guid? organizationId, BuildingFilter filter, CancellationToken ct)
     {
@@ -31,12 +38,12 @@ public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
         // The uncorrelated COUNT runs once next to the page rows, so total and page share one round trip.
         var rows = await query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize)
-            .Select(x => new { Item = new BuildingSummaryResponse(x.Id, x.Name, x.BuildingType, x.TotalFloors, x.IsActive, x.CreatedAt, x.UpdatedAt, null), x.FloorAreaSquareMeters, Total = query.Count() })
+            .Select(x => new { Item = new BuildingSummaryResponse(x.Id, x.Name, x.BuildingType, x.TotalFloors, x.IsActive, x.CreatedAt, x.UpdatedAt, Fire3DDbContext.CurrentBuildingRisk(x.BuildingType, x.TotalFloors, x.FloorAreaSquareMeters), x.FloorAreaSquareMeters), Total = query.Count() })
             .ToListAsync(ct);
         // A page past the end has no rows to carry the total, so only then count separately.
         var count = rows.Count > 0 ? rows[0].Total : filter.Page == 1 ? 0 : await query.CountAsync(ct);
 
-        return new PageResponse<BuildingSummaryResponse>(rows.Select(x => x.Item with { RiskGroup = BuildingRiskGroup.Compute(x.Item.BuildingType, x.Item.TotalFloors, x.FloorAreaSquareMeters), FloorAreaSquareMeters = x.FloorAreaSquareMeters }).ToList(), count, filter.Page, filter.PageSize);
+        return new PageResponse<BuildingSummaryResponse>(rows.Select(x => x.Item).ToList(), count, filter.Page, filter.PageSize);
     }
 
     public async Task<bool> TryCreateBuildingAsync(Building building, BuildingLocation? location, BuildingContact? contact, CancellationToken ct)
@@ -80,6 +87,9 @@ public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
             return receipt.InputHash == inputHash && Guid.TryParse(receipt.BuildingId, out var first)
                 ? (BuildingWriteOutcome.Replayed, first) : (BuildingWriteOutcome.KeyConflict, Guid.Empty);
         if (!await CategorySelectableAsync(building.BuildingType, ct)) return (BuildingWriteOutcome.CategoryInactive, Guid.Empty);
+        building.CurrentRiskGroup = await db.Database.SqlQuery<string?>($"""
+            SELECT public.bc265_risk({building.BuildingType},{building.TotalFloors},{building.FloorAreaSquareMeters}) AS "Value"
+            """).SingleAsync(ct);
         db.Buildings.Add(building);
         if (location is not null) db.Set<BuildingLocation>().Add(location);
         if (contact is not null) db.Set<BuildingContact>().Add(contact);
@@ -98,7 +108,7 @@ public sealed class BuildingStore(Fire3DDbContext db) : IBuildingStore
     {
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"fire3d:building-categories"},0))", ct);
         return await db.Database.SqlQuery<bool>($"""
-            SELECT EXISTS(SELECT 1 FROM building_categories WHERE code={code} AND is_active) AS "Value"
+            SELECT public.bc265_selectable({code}) AS "Value"
             """).SingleAsync(ct);
     }
 

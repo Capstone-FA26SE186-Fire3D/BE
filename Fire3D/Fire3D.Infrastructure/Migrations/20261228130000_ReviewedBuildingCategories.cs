@@ -10,7 +10,7 @@ public sealed class ReviewedBuildingCategories : Migration
 {
     protected override void Up(MigrationBuilder builder)
     {
-        foreach (var part in new[] { "Schema", "Grants" })
+        foreach (var part in new[] { "Schema", "Rules", "Grants" })
         {
             using var stream = typeof(ReviewedBuildingCategories).Assembly.GetManifestResourceStream(
                 $"Fire3D.Infrastructure.Persistence.Sql.Categories.{part}.sql")!;

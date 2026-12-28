@@ -16,8 +16,8 @@ internal static class BuildingValidation
                 errors[field] = [$"{field} {(required ? "is required and " : "")}must contain at most {max} characters without control characters."];
         }
         Text("name", name, 200, true);
-        if (string.IsNullOrWhiteSpace(type) || !BuildingTypes.All.Contains(type.Trim()))
-            errors["buildingType"] = ["buildingType must be Apartment or School."];
+        if (string.IsNullOrWhiteSpace(type) || !System.Text.RegularExpressions.Regex.IsMatch(type.Trim(), @"\A[A-Za-z][A-Za-z0-9]{0,63}\z"))
+            errors["buildingType"] = ["Select a valid building category."];
         if (floors < 1) errors["totalFloors"] = ["totalFloors must be at least 1."];
         if (contact is not null)
         {

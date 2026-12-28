@@ -20,6 +20,10 @@ BEGIN
   CREATE POLICY category_cleanup ON building_category_versions FOR SELECT TO fet3d_pending_cleanup_owner USING(true);
   CREATE POLICY category_cleanup ON building_category_receipts FOR SELECT TO fet3d_pending_cleanup_owner USING(true);
  END IF;
+ GRANT EXECUTE ON FUNCTION bc265_risk(text,integer,numeric),bc265_selectable(text) TO fire3d_api;
+ IF to_regrole('fet3d_backend_executor') IS NOT NULL THEN
+  GRANT EXECUTE ON FUNCTION bc265_risk(text,integer,numeric),bc265_selectable(text) TO fet3d_backend_executor;
+ END IF;
 END $acl$;
 
 DO $$ DECLARE s record; BEGIN

@@ -1,10 +1,13 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Fire3D.Domain.Entities;
 
 public partial class Building
 {
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string? CurrentRiskGroup { get; set; }
+
     public Guid Id { get; set; }
 
     public Guid OrganizationId { get; set; }
