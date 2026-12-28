@@ -22,7 +22,8 @@ public sealed partial class IfcReadStore(Fire3DDbContext db) : IIfcReadStore
                     .OrderByDescending(j => j.CreatedAt).ThenBy(j => j.Id)
                     .Skip((page - 1) * pageSize).Take(pageSize)
                     .Select(j => new ProcessingJobResponse(j.Id, j.RevisionId, j.SourceDocumentId,
-                        j.ScenarioVersionId, j.Kind, j.Status, j.CreatedAt)).ToList()
+                        j.ScenarioVersionId, j.Kind, j.Status, j.CreatedAt,
+                        j.Status == "Failed" && j.ErrorMessage == "WORKER_LEASE_EXHAUSTED" ? "WORKER_LEASE_EXHAUSTED" : null)).ToList()
             })
             .SingleOrDefaultAsync(ct);
         return result is null ? null : new(result.Items, result.Total, page, pageSize);

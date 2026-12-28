@@ -66,9 +66,37 @@ public sealed partial class AuthIntegrationTests
             await Exec($"SET session_replication_role=replica; INSERT INTO building_facility_confirmations SELECT * FROM jsonb_populate_record(NULL::building_facility_confirmations,'{history.Replace("'","''")}'::jsonb); INSERT INTO building_facility_confirmation_receipts SELECT * FROM jsonb_populate_record(NULL::building_facility_confirmation_receipts,'{receipt.Replace("'","''")}'::jsonb); SET session_replication_role=origin;");
             const string permissions="SELECT jsonb_build_object('owner',pg_get_userbyid(proowner),'security',prosecdef,'config',proconfig,'acl',proacl)::text FROM pg_proc WHERE oid='building_review3_gate(text,uuid,uuid,uuid,jsonb,text,bigint)'::regprocedure";
             var before=await Value(permissions);
+            await migrator.MigrateAsync("20261223130000_GeometryMapPreview");
+            // Default grants made to named browser roles survive a REVOKE FROM PUBLIC.
+            await Exec("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon,authenticated");
+            // Production upgrades use an idempotent EF script. EF indents even
+            // dollar-quoted SQL literals inside its conditional DO blocks.
+            var script = migrator.GenerateScript("20261223130000_GeometryMapPreview",
+                "20261227130000_ConfirmedBuildingRiskGroup", MigrationsSqlGenerationOptions.Idempotent);
+            await Exec(script);
+            await Exec(script);
             await migrator.MigrateAsync();
             Assert.Equal(before,await Value(permissions));
-            Assert.Equal(history,await Value("SELECT to_jsonb(c)::text FROM building_facility_confirmations c"));
+            foreach (var role in new[] { "anon", "authenticated" })
+            foreach (var signature in new[]
+            {
+                "organization_scenario_search(uuid,text,integer,integer)",
+                "geometry_map_backfill(uuid,jsonb)",
+                "processing_expire_attempt(uuid,uuid)",
+                "review3_facility_input(buildings,revisions)",
+                "dossier_risk_snapshot(buildings,uuid)",
+                "facility_risk_group_v1(text,integer,numeric)"
+            })
+                Assert.Equal(false, await Value($"SELECT has_function_privilege('{role}','{signature}','EXECUTE')"));
+            var original = JsonNode.Parse(history)!.AsObject();
+            original.Remove("risk_group");
+            original.Remove("risk_rule_version");
+            var upgraded = JsonNode.Parse((string)(await Value("SELECT to_jsonb(c)::text FROM building_facility_confirmations c"))!)!.AsObject();
+            Assert.Null(upgraded["risk_group"]);
+            Assert.Null(upgraded["risk_rule_version"]);
+            upgraded.Remove("risk_group");
+            upgraded.Remove("risk_rule_version");
+            Assert.True(JsonNode.DeepEquals(original, upgraded));
             Assert.Equal(receipt,await Value("SELECT to_jsonb(c)::text FROM building_facility_confirmation_receipts c"));
             Assert.Equal(true,await Value("SELECT review3_valid_confirmation_reason(E'Tầng 1\\nTầng 2\\tđã kiểm tra')"));
             Assert.Equal(false,await Value("SELECT review3_valid_confirmation_reason(E' \\r\\n\\t ')"));
@@ -289,6 +317,9 @@ public sealed partial class AuthIntegrationTests
     public async Task Review3_confirmation_snapshots_are_immutable_idempotent_and_invalidated_by_source_change()
     {
         var g = await Review3InventoryGeometry();
+        await ExecuteAsync($"UPDATE buildings SET building_type='Apartment',total_floors=6,floor_area_square_meters=1000 WHERE id='{g.Building}'");
+        var snapshot = $"SELECT dossier_risk_snapshot(b,'{g.Revision}')::text FROM buildings b WHERE id='{g.Building}'";
+        Assert.Equal("{}", await ScalarAsync(snapshot));
         using var admin = await RoleClient("PlatformAdmin");
         var url=$"/api/buildings/{g.Building}/facility-confirmations";
         var read=await admin.GetAsync(url+$"?revisionId={g.Revision}");
@@ -306,6 +337,15 @@ public sealed partial class AuthIntegrationTests
         Assert.Equal(HttpStatusCode.OK,first.StatusCode);
         var saved=await first.Content.ReadFromJsonAsync<JsonElement>();
         var id=saved.GetProperty("current").GetProperty("id").GetGuid();
+        Assert.Equal("Group2", saved.GetProperty("current").GetProperty("riskGroup").GetString());
+        Assert.Equal("ND105-2025-PLII-v1", saved.GetProperty("current").GetProperty("riskRuleVersion").GetString());
+        var hazard = JsonNode.Parse((string)(await ScalarAsync(snapshot))!)!;
+        Assert.Equal(id.ToString(), hazard["confirmationId"]!.ToString());
+        Assert.Equal("Group2", hazard["riskGroup"]!.ToString());
+        var plan = (await admin.GetFromJsonAsync<JsonElement>($"/api/buildings/{g.Building}/plan-dossier")).GetProperty("hazard");
+        Assert.Equal(id, plan.GetProperty("confirmationId").GetGuid());
+        Assert.Equal("Group2", plan.GetProperty("riskGroup").GetString());
+        Assert.Equal("ND105-2025-PLII-v1", plan.GetProperty("riskRuleVersion").GetString());
         var replay=await Confirm(read.Headers.ETag.Tag);
         Assert.Equal(HttpStatusCode.OK,replay.StatusCode);
         Assert.Equal(id,(await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("current").GetProperty("id").GetGuid());
@@ -316,6 +356,11 @@ public sealed partial class AuthIntegrationTests
         Assert.Equal(JsonValueKind.Null,after.GetProperty("current").ValueKind);
         Assert.Equal(1,after.GetProperty("history").GetArrayLength());
         Assert.False(after.GetProperty("history")[0].GetProperty("isCurrent").GetBoolean());
+        Assert.Equal("Group2", after.GetProperty("history")[0].GetProperty("riskGroup").GetString());
+        var live = (await admin.GetFromJsonAsync<JsonElement>($"/api/buildings/{g.Building}/plan-dossier")).GetProperty("hazard");
+        Assert.Equal("Group1", live.GetProperty("riskGroup").GetString());
+        Assert.Equal(JsonValueKind.Null, live.GetProperty("confirmationId").ValueKind);
+        Assert.Equal("{}", await ScalarAsync(snapshot));
         await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>ExecuteAsync($"UPDATE building_facility_confirmations SET reason='tampered' WHERE id='{id}'"));
         foreach(var table in new[]{"building_facility_confirmations","building_facility_confirmation_receipts"})
         {
@@ -354,6 +399,28 @@ public sealed partial class AuthIntegrationTests
         Assert.Contains(wards.GetProperty("items")[0].GetProperty("name").GetString()!,address);
         Assert.DoesNotContain("Legacy",address);
     }
+    [PostgresFact]
+    public async Task Risk_snapshot_rule_matches_existing_thresholds_and_incomplete_inputs()
+    {
+        await using var connection = new NpgsqlConnection(testConnection);
+        await connection.OpenAsync();
+        await using var cmd = new NpgsqlCommand("""
+            SELECT kind,floors,area,facility_risk_group_v1(kind,floors,area)
+            FROM unnest(ARRAY['School','Apartment','Other']) kind
+            CROSS JOIN generate_series(1,8) floors
+            CROSS JOIN unnest(ARRAY[NULL,999.99,1000,1000.01,1499.99,1500,1500.01,2999.99,3000,3000.01]) area
+            """,connection);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        var n = 0;
+        while (await reader.ReadAsync())
+        {
+            Assert.Equal(BuildingRiskGroup.Compute(reader.GetString(0),reader.GetInt32(1),reader.IsDBNull(2) ? null : reader.GetDecimal(2)),
+                reader.IsDBNull(3) ? null : reader.GetString(3));
+            n++;
+        }
+        Assert.Equal(240, n);
+    }
+
     [PostgresFact]
     public async Task Review3_confirmation_requires_accepted_geometry_and_tenant_access()
     {

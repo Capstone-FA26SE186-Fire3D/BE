@@ -145,6 +145,23 @@ public sealed class ScenarioReadStore(Fire3DDbContext db) : IScenarioReadStore
             (uint)r.Version, r.CreatedBy, r.CreatedAt, r.UpdatedAt, r.LastEditedById, r.LastEditedByName, r.StateKind)).ToList(), total, page, pageSize);
     }
 
+    public async Task<PageResponse<OrganizationScenarioResponse>> SearchAsync(Guid actorId, string search, int page, int pageSize, CancellationToken ct)
+    {
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            await using var command = new NpgsqlCommand("SELECT organization_scenario_search(@actor,@search,@page,@size)::text",
+                (NpgsqlConnection)db.Database.GetDbConnection());
+            command.Parameters.AddWithValue("actor", actorId);
+            command.Parameters.AddWithValue("search", search);
+            command.Parameters.AddWithValue("page", page);
+            command.Parameters.AddWithValue("size", pageSize);
+            return JsonSerializer.Deserialize<PageResponse<OrganizationScenarioResponse>>(
+                (string)(await command.ExecuteScalarAsync(ct))!, JsonSerializerOptions.Web)!;
+        }
+        finally { await db.Database.CloseConnectionAsync(); }
+    }
+
     public async Task<PageResponse<ScenarioSummaryResponse>?> ListBuildingScenariosAsync(
         Guid buildingId, Guid? organizationId, int page, int pageSize, CancellationToken ct)
     {

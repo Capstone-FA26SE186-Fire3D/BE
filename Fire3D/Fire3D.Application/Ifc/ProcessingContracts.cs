@@ -3,6 +3,7 @@ using Fire3D.Application.Authentication;
 namespace Fire3D.Application.Ifc;
 public sealed class ProcessingWorkerOptions
 {
+    public int MaxConsecutiveLeaseExpirations { get; set; } = 3;
     public bool DispatcherEnabled { get; set; }
     public bool WorkerApiEnabled { get; set; }
     public string Transport { get; set; } = "Http";

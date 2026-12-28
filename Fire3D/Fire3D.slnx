@@ -8,4 +8,5 @@
   </Folder>
   <Project Path="Fire3D.AuthTests/Fire3D.AuthTests.csproj" />
   <Project Path="Fire3D.IfcTests/Fire3D.IfcTests.csproj" />
+  <Project Path="GeometryMapBackfill/GeometryMapBackfill.csproj" />
 </Solution>

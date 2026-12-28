@@ -51,7 +51,8 @@ public sealed partial class IfcReadStore
         ReadJsonAsync<ProcessingJobDetailResponse>("""
             SELECT jsonb_build_object(
                 'job', jsonb_build_object('id',j.id,'revisionId',j.revision_id,'sourceDocumentId',j.source_document_id,
-                    'scenarioVersionId',j.scenario_version_id,'kind',j.kind,'status',j.status,'createdAt',j.created_at),
+                    'scenarioVersionId',j.scenario_version_id,'kind',j.kind,'status',j.status,'createdAt',j.created_at,
+                    'errorCode',CASE WHEN j.status='Failed' AND j.error_message='WORKER_LEASE_EXHAUSTED' THEN j.error_message END),
                 'inputHash',j.input_hash,'currentAttemptId',j.current_attempt_id,
                 'currentAttempt', CASE WHEN a.id IS NULL THEN NULL ELSE jsonb_build_object(
                     'id',a.id,'attemptNumber',a.attempt_number,'status',a.status,'toolchainVersion',a.toolchain_version,

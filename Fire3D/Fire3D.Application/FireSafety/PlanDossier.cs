@@ -21,11 +21,14 @@ public sealed record PlanDossierSiteLayout(Guid RevisionId, Guid InfrastructureI
 public sealed record PlanDossierFacility(string Name, string? FacilityHeadName, string? FacilityHeadPhone, OnSiteForce? OnSiteForce,
     IReadOnlyList<EmergencyContact> EmergencyContacts, IReadOnlyList<PlanDossierEquipmentCount> Equipment, JsonNode WaterSources);
 public sealed record PlanDossierEquipmentCount(string CatalogKey, int Count);
-/// <summary>Mục III: RiskGroup is computed like the Building response (Phụ lục II Nghị định 105/2025/NĐ-CP).</summary>
+/// <summary>Mục III preserves the current confirmation, including unknown legacy classifications.</summary>
 public sealed record PlanDossierHazard(string? BuildingType, string? RiskGroup, int TotalFloors, decimal? FloorAreaSquareMeters)
 {
-    public string RiskStatus => BuildingRiskGroup.Status(BuildingType, TotalFloors, FloorAreaSquareMeters);
-    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
+    public Guid? ConfirmationId { get; init; }
+    public string? RiskRuleVersion { get; init; }
+    public string RiskStatus => RiskGroup is null ? "Incomplete" : "Complete";
+    public string[] RiskMissingFields => RiskGroup is not null || (ConfirmationId.HasValue && RiskRuleVersion is null)
+        ? [] : BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
 }
 /// <summary>Mục IV.1: the newest version of each scenario on the infrastructure, numbered in creation order.</summary>
 public sealed record PlanDossierScenario(int Number, Guid ScenarioId, string ScenarioName, Guid ScenarioVersionId, int VersionNumber,
@@ -57,6 +60,7 @@ public sealed class PlanDossierService(IPlanDossierStore store) : IPlanDossierSe
         var result = await store.GetAsync(actor, family, building, infrastructureId, ct);
         if (!result.IsSuccess) return new(default, result.Error);
         var dossier = result.Value.Deserialize<PlanDossierResponse>(Json)!;
+        if (dossier.Hazard.ConfirmationId.HasValue) return AuthResult<PlanDossierResponse>.Ok(dossier);
         return AuthResult<PlanDossierResponse>.Ok(dossier with
         {
             Hazard = dossier.Hazard with { RiskGroup = BuildingRiskGroup.Compute(dossier.Hazard.BuildingType, dossier.Hazard.TotalFloors, dossier.Hazard.FloorAreaSquareMeters) }

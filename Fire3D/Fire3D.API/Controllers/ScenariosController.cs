@@ -7,6 +7,7 @@ using Fire3D.Application.Scenarios.Queries.GetScenarioDraft;
 using Fire3D.Application.Scenarios.Queries.ListScenarioVersions;
 using Fire3D.Application.Scenarios.Queries.ListScenarioDrafts;
 using Fire3D.Application.Scenarios.Queries.GetScenarioVersion;
+using Fire3D.Application.Scenarios.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,21 @@ namespace Fire3D.API.Controllers;
 [Authorize(Roles = "OrganizationUser,PlatformAdmin")]
 public class ScenariosController(ISender sender, Fire3D.Application.Scenarios.IScenarioReviewQueries reviews) : ControllerBase
 {
+    /// <summary>Search scenario names across active buildings in your organization, ignoring case and Vietnamese accents.</summary>
+    [HttpGet]
+    [Authorize(Roles = "OrganizationUser")]
+    [ProducesResponseType<Fire3D.Application.Administration.PageResponse<Fire3D.Application.Scenarios.OrganizationScenarioResponse>>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(401)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    public async Task<IActionResult> Search([FromQuery] string? search = null, [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20, CancellationToken ct = default)
+    {
+        var result = await sender.Send(new SearchOrganizationScenarios(User.GetActorId(), search, page, pageSize), ct);
+        return result.IsSuccess ? Ok(result.Value) : Problem(statusCode: result.Error!.Status, title: result.Error.Message,
+            extensions: new Dictionary<string, object?> { ["code"] = result.Error.Code });
+    }
+
     /// <summary>Validates draft structure. IFC geometry and runtime capability checks require the worker pipeline and are not run by this synchronous endpoint.</summary>
     [HttpPost("/api/scenario-drafts/{draftId:guid}/validate")]
     [ProducesResponseType(200)]

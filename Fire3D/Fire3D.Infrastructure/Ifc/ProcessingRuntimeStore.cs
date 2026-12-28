@@ -32,6 +32,15 @@ public sealed class ProcessingExecutorUnavailableException(string code,Exception
 }
 public sealed class ProcessingRuntimeStore(Fire3DDbContext db, IConfiguration configuration) : IRevisionProcessingStore,IProcessingWorkerGate,IProcessingDispatchGate
 {
+    // Apply to the gate transaction only, including nested recovery and claim calls.
+    internal static void ApplyLeaseLimit(NpgsqlCommand command, IConfiguration config)
+    {
+        var limit = config.GetValue<int?>("ProcessingWorker:MaxConsecutiveLeaseExpirations") ?? 3;
+        if (limit < 1) throw new InvalidOperationException("MaxConsecutiveLeaseExpirations must be positive.");
+        command.CommandText += " FROM set_config('fire3d.lease_limit', @leaseLimit, true)";
+        command.Parameters.AddWithValue("leaseLimit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     public async Task<AuthResult<Guid>> RequestAsync(Guid actor,Guid revision,string key,CancellationToken ct)
     {
         await db.Database.OpenConnectionAsync(ct);
@@ -49,6 +58,7 @@ public sealed class ProcessingRuntimeStore(Fire3DDbContext db, IConfiguration co
             ? "SELECT processing_geometry_map_gate(@job,@input)::text"
             : "SELECT processing_worker_gate(@action,@job,@input)::text";
         await using var cmd=new NpgsqlCommand(sql,connection);
+        if (action == "Claim") ApplyLeaseLimit(cmd, configuration);
         if (action != "MapPreview") cmd.Parameters.AddWithValue("action",action);
         cmd.Parameters.AddWithValue("job",job);cmd.Parameters.AddWithValue("input",NpgsqlDbType.Jsonb,input.GetRawText());
         var value=Parse(await cmd.ExecuteScalarAsync(ct));
@@ -62,6 +72,7 @@ public sealed class ProcessingRuntimeStore(Fire3DDbContext db, IConfiguration co
     {
         // gate is one of the two constant lease gate names above, never caller input.
         await using var cmd=new NpgsqlCommand($"SELECT {gate}(@input)::text",connection);
+        ApplyLeaseLimit(cmd, configuration);
         cmd.Parameters.AddWithValue("input",NpgsqlDbType.Jsonb,input.GetRawText());
         var value=Parse(await cmd.ExecuteScalarAsync(ct));
         if(value.GetProperty("code").GetString()=="EMPTY")return AuthResult<JsonElement?>.Ok(null);
@@ -96,6 +107,7 @@ public sealed class ProcessingRuntimeStore(Fire3DDbContext db, IConfiguration co
     {
         await db.Database.OpenConnectionAsync(ct);
         await using var cmd=new NpgsqlCommand("SELECT processing_dispatch_gate(@action,@key,@token,@receipt)::text",(NpgsqlConnection)db.Database.GetDbConnection());
+        if (action == "Recover") ApplyLeaseLimit(cmd, configuration);
         cmd.Parameters.AddWithValue("action",action);cmd.Parameters.AddWithValue("key",NpgsqlDbType.Text,(object?)key??DBNull.Value);
         cmd.Parameters.AddWithValue("token",NpgsqlDbType.Uuid,(object?)token??DBNull.Value);cmd.Parameters.AddWithValue("receipt",NpgsqlDbType.Uuid,(object?)receipt??DBNull.Value);
         return Parse(await cmd.ExecuteScalarAsync(ct));

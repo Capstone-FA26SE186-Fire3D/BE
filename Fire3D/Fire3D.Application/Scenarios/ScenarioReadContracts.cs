@@ -32,8 +32,11 @@ public sealed record ScenarioInfrastructureView(IReadOnlyList<Fire3D.Application
 public sealed record ScenarioDraftWorkItem(Guid DraftId, int DraftNumber, Guid RevisionId, Guid BuildingId, string BuildingName, Guid ScenarioId,
     string ScenarioName, DateTime UpdatedAt, Guid? LatestVersionId, int? LatestVersionNumber);
 
+public sealed record OrganizationScenarioResponse(Guid Id, Guid BuildingId, string BuildingName, string Name, DateTime CreatedAt);
+
 public interface IScenarioReadStore
 {
+    Task<PageResponse<OrganizationScenarioResponse>> SearchAsync(Guid actorId, string search, int page, int pageSize, CancellationToken ct);
     /// <summary>The organization's drafts on active, not deleted Buildings, most recently saved first.</summary>
     Task<IReadOnlyList<ScenarioDraftWorkItem>> ListRecentDraftsAsync(Guid organizationId, int limit, CancellationToken ct);
     Task<IReadOnlyList<Fire3D.Application.Scenarios.Commands.ValidateScenarioDraft.ScenarioDraftValidationIssue>> ValidateReferencesAsync(Guid revision,JsonNode state,CancellationToken ct)

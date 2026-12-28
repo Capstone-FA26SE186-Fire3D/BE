@@ -30,7 +30,12 @@ public sealed partial class AuthIntegrationTests
 
     // BE#110: the Unity VM leases package jobs itself; the dispatcher skips them, the lease is long, expired attempts come back.
     [PostgresFact]
-    public async Task Package_pull_leases_package_jobs_only_with_a_long_lease_and_recovers_expired_attempts()
+    public Task Package_pull_leases_package_jobs_only_with_a_long_lease_and_recovers_expired_attempts() => CheckPackageLease(false);
+
+    [PostgresFact]
+    public Task Lease_limit_also_stops_disconnected_package_worker() => CheckPackageLease(true);
+
+    private async Task CheckPackageLease(bool exhaust)
     {
         var revision = await SeedVerifiedIfcRevision(); var building = (Guid)(await ScalarAsync($"SELECT building_id FROM revisions WHERE id='{revision}'"))!;
         await using var authoringDb = BuildingContext(testConnection); var authoring = new ScenarioWriteStore(authoringDb);
@@ -83,6 +88,13 @@ public sealed partial class AuthIntegrationTests
 
             // A worker that disappears: once its lease passes, the next lease recovers the job under a new attempt.
             await ExecuteAsync($"UPDATE processing_job_attempts SET lease_until=now()-interval '1 second' WHERE id='{attempt}'");
+            if (exhaust)
+            {
+                config["ProcessingWorker:MaxConsecutiveLeaseExpirations"] = "1";
+                Assert.Null((await store.LeasePackageAsync(WorkerInput(request), default)).Value);
+                Assert.Equal("WORKER_LEASE_EXHAUSTED", await ScalarAsync($"SELECT error_message FROM processing_jobs WHERE id='{job}' AND status='Failed'"));
+                return;
+            }
             var second = (await store.LeasePackageAsync(WorkerInput(request), default)).Value!.Value;
             Assert.Equal(job, second.GetProperty("jobId").GetGuid());
             Assert.NotEqual(attempt, second.GetProperty("attemptId").GetGuid());

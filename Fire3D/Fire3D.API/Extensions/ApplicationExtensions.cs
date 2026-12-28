@@ -114,6 +114,7 @@ public static class ApplicationExtensions
             .Validate(o => !(o.ConsumerEnabled || o.DispatcherEnabled && o.Transport == "Http") || (Uri.TryCreate(o.WorkerUrl,UriKind.Absolute,out var url) && url.Scheme=="https" && string.IsNullOrEmpty(url.UserInfo)), "HTTP delivery requires a configured HTTPS worker URL.")
             // BE#110: the Redis publisher does not skip package jobs, so pull is combined only with the HTTP dispatcher (or none).
             .Validate(o => o.IsValidPullMode(o.PackagePullEnabled), "Package pull requires the worker API and the Http transport.")
+            .Validate(o => o.MaxConsecutiveLeaseExpirations > 0, "ProcessingWorker MaxConsecutiveLeaseExpirations must be positive.")
             .Validate(o => Fire3D.Application.Ifc.ProcessingWorkerOptions.IsValidLeaseSeconds(o.PackageLeaseSeconds), "ProcessingWorker PackageLeaseSeconds must be 60-900.")
             // Geometry pull: same rule; the Geometry worker on the VM leases Geometry jobs and the HTTP dispatcher skips them.
             .Validate(o => o.IsValidPullMode(o.GeometryPullEnabled), "Geometry pull requires the worker API and the Http transport.")
