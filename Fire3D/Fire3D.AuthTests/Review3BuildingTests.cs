@@ -69,6 +69,12 @@ public sealed partial class AuthIntegrationTests
             await migrator.MigrateAsync("20261223130000_GeometryMapPreview");
             // Default grants made to named browser roles survive a REVOKE FROM PUBLIC.
             await Exec("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon,authenticated");
+            // Production upgrades use an idempotent EF script. EF indents even
+            // dollar-quoted SQL literals inside its conditional DO blocks.
+            var script = migrator.GenerateScript("20261223130000_GeometryMapPreview",
+                "20261227130000_ConfirmedBuildingRiskGroup", MigrationsSqlGenerationOptions.Idempotent);
+            await Exec(script);
+            await Exec(script);
             await migrator.MigrateAsync();
             Assert.Equal(before,await Value(permissions));
             foreach (var role in new[] { "anon", "authenticated" })

@@ -99,6 +99,15 @@ DECLARE def text:=replace(pg_get_functiondef('public.building_review3_gate(text,
   'inventory',CASE WHEN counts IS NULL THEN NULL ELSE jsonb_build_object('schemaVersion','fet3d.ifc-inventory/1','source','worker','counts',counts) END) END;
  fingerprint:=fet3d_jsonb_payload_hash(jsonb_build_object('buildingVersion',(extract(epoch FROM b.updated_at)*1000000)::bigint,'declaration',declaration,'revisionId',rev.id,'latestRevisionId',latest_revision,'attemptId',geo.attempt_id,'artifactId',geo.id,'reading',reading));$old$,E'\r\n',E'\n');
 BEGIN
+ -- EF indents every continuation line by four spaces in idempotent scripts.
+ -- The existing gate and this migration may have used different EF modes.
+ IF strpos(def,needle)=0 THEN
+  IF strpos(needle,E'\n SELECT a.* INTO geo')>0 THEN
+   needle:=replace(needle,E'\n',E'\n    ');
+  ELSE
+   needle:=replace(needle,E'\n    ',E'\n');
+  END IF;
+ END IF;
  IF length(def)-length(replace(def,needle,'')) <> length(needle) THEN
    RAISE EXCEPTION 'Unexpected definition of building_review3_gate(text,uuid,uuid,uuid,jsonb,text,bigint)';
  END IF;
