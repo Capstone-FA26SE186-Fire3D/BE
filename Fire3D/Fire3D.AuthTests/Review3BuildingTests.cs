@@ -72,7 +72,7 @@ public sealed partial class AuthIntegrationTests
             // Production upgrades use an idempotent EF script. EF indents even
             // dollar-quoted SQL literals inside its conditional DO blocks.
             var script = migrator.GenerateScript("20261223130000_GeometryMapPreview",
-                "20261227130000_ConfirmedBuildingRiskGroup", MigrationsSqlGenerationOptions.Idempotent);
+                "20261228130000_ReviewedBuildingCategories", MigrationsSqlGenerationOptions.Idempotent);
             await Exec(script);
             await Exec(script);
             await migrator.MigrateAsync();
@@ -89,11 +89,14 @@ public sealed partial class AuthIntegrationTests
             })
                 Assert.Equal(false, await Value($"SELECT has_function_privilege('{role}','{signature}','EXECUTE')"));
             var original = JsonNode.Parse(history)!.AsObject();
+            original.Remove("category_version_id");
             original.Remove("risk_group");
             original.Remove("risk_rule_version");
             var upgraded = JsonNode.Parse((string)(await Value("SELECT to_jsonb(c)::text FROM building_facility_confirmations c"))!)!.AsObject();
             Assert.Null(upgraded["risk_group"]);
             Assert.Null(upgraded["risk_rule_version"]);
+            Assert.Null(upgraded["category_version_id"]);
+            upgraded.Remove("category_version_id");
             upgraded.Remove("risk_group");
             upgraded.Remove("risk_rule_version");
             Assert.True(JsonNode.DeepEquals(original, upgraded));
