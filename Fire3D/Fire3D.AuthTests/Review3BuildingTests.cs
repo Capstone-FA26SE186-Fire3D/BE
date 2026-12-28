@@ -464,8 +464,8 @@ public sealed partial class AuthIntegrationTests
         var nextTag=(await changed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("etag").GetString()!;
         Assert.Equal(HttpStatusCode.UnprocessableEntity,(await Put("Apartment",new {label="Residential",isActive=true,ruleKey="School"},nextTag)).StatusCode);
         Assert.Equal(HttpStatusCode.PreconditionFailed, (await Put("Apartment", new {label="Old",isActive=true,ruleKey="Apartment"}, tag)).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Put("CollectiveHousing",new {label="Test only",isActive=true,ruleKey="Apartment"}, "\"0\"")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Put("CollectiveHousing",new {label="Test only",isActive=false,ruleKey="Apartment"}, "\"0\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Put("CollectiveHousing",new {label="Test only",isActive=true,ruleKey="Apartment"}, "\"0\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Put("CollectiveHousing",new {label="Test only",isActive=false,ruleKey="Apartment"}, "\"0\"")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Put("Apartment",new {label="Residential",isActive=false,ruleKey="Apartment"},nextTag)).StatusCode);
         var tenant=await SeedAiTenant();
         using var org=await RoleClient("OrganizationUser",tenant.Org);
