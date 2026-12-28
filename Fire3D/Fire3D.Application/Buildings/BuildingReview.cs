@@ -10,6 +10,7 @@ public sealed record CategoryRulesRequest(string? Calculation, CategoryThreshold
     CategoryLegal? Legal, string? ScopeNote);
 public sealed record CreateCategoryRequest(string? Label, string? Calculation, CategoryThreshold? Group1, CategoryThreshold? Group2,
     CategoryLegal? Legal, string? ScopeNote);
+public sealed record CategoryTemplatesRequest(Guid? InHoursTemplateVersionId, Guid? OffHoursTemplateVersionId);
 public sealed record FacilityConfirmationRequest(Guid SourceRevisionId, Guid? SourceAttemptId, string Reason);
 
 public interface IBuildingReviewStore

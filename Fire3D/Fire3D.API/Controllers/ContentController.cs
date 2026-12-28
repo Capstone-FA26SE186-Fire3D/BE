@@ -284,6 +284,7 @@ public sealed class LibraryController(IContentGates gates) : ContentControllerBa
     public async Task<IActionResult> AdminItem(Guid id, CancellationToken ct) => WithETag(await gates.LibraryAsync("Get", Actor, Family, id, new { admin = true }, null, null, ct));
     /// <summary>Deactivating an item prevents new selections; published versions referenced by snapshots stay readable.</summary>
     [Authorize(Policy = AuthorizationPolicies.PlatformAdministration), HttpPatch("api/admin/library/items/{id:guid}")]
+    [ProducesResponseType<ProblemDetails>(409)]
     [ProducesResponseType<LibraryItemResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(403)]

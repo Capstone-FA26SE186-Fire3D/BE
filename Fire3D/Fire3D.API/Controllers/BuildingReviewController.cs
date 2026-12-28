@@ -72,6 +72,28 @@ public sealed class BuildingReviewController(IBuildingReviewStore store) : Contr
         [FromHeader(Name = "If-Match"), RequiredRequestHeader] string? ifMatch, CancellationToken ct) =>
         Run("PutCategory", null, new { code, request.Label, request.IsActive, request.RuleKey }, null, ifMatch, ct);
 
+    /// <summary>Read both pinned template version IDs and the current category ETag.</summary>
+    [HttpGet("/api/admin/building-categories/{code}/templates")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ResponseHeader("ETag")]
+    public Task<IActionResult> Templates(string code, CancellationToken ct) =>
+        Run("GetTemplates", null, new { code }, null, null, ct);
+
+    /// <summary>Replace both slots with published ScenarioTemplate version IDs. A null clears a slot on a hidden category.</summary>
+    [HttpPut("/api/admin/building-categories/{code}/templates")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(412)]
+    [ProducesResponseType<ProblemDetails>(422)]
+    [ProducesResponseType<ProblemDetails>(428)]
+    [ResponseHeader("ETag")]
+    public Task<IActionResult> Templates(string code, CategoryTemplatesRequest request,
+        [FromHeader(Name = "If-Match"), RequiredRequestHeader] string? ifMatch, CancellationToken ct) =>
+        Run("PutTemplates", null, new { code, request.InHoursTemplateVersionId, request.OffHoursTemplateVersionId }, null, ifMatch, ct);
+
     [HttpGet("/api/address-catalog/provinces")]
     [ProducesResponseType<JsonElement>(200)]
     public Task<IActionResult> Provinces(CancellationToken ct) => Run("Provinces", null, new { }, null, null, ct);
@@ -114,7 +136,7 @@ public sealed class BuildingReviewController(IBuildingReviewStore store) : Contr
     private async Task<IActionResult> Run(string action, Guid? building, object input, string? key, string? tag, CancellationToken ct)
     {
         long? expected = null;
-        if (action is "Confirm" or "PutCategory" or "SubmitCategory")
+        if (action is "Confirm" or "PutCategory" or "SubmitCategory" or "PutTemplates")
         {
             if (string.IsNullOrWhiteSpace(tag)) return Failure("PRECONDITION_REQUIRED", "Send the ETag in If-Match.", 428);
             // Legacy clients may still send "0" for an absent code. The gate returns 404.
