@@ -272,7 +272,14 @@ public sealed class LibraryController(IContentGates gates) : ContentControllerBa
     [ProducesResponseType<ProblemDetails>(409)]
     public async Task<IActionResult> CreateItem(CreateLibraryItemRequest request, [FromHeader(Name = "Idempotency-Key"), OpenApi.RequiredRequestHeader] string? key, CancellationToken ct)
     {
-        var result = await gates.LibraryAsync("CreateItem", Actor, Family, Guid.Empty, new { kind = request.Kind, code = request.Code?.Trim().ToUpperInvariant() }, key, null, ct);
+        if (request.BuildingCategoryCode?.Contains('\0') == true)
+            return Problem(new AuthError("VALIDATION_ERROR", "Invalid category.", 400,
+                new Dictionary<string, string[]> { ["buildingCategoryCode"] = ["Unsupported character."] }));
+        // Omitting the absent key preserves the JSON hash of pre-migration commands.
+        object input = request.BuildingCategoryCode is null
+            ? new { kind = request.Kind, code = request.Code?.Trim().ToUpperInvariant() }
+            : new { kind = request.Kind, code = request.Code?.Trim().ToUpperInvariant(), request.BuildingCategoryCode };
+        var result = await gates.LibraryAsync("CreateItem", Actor, Family, Guid.Empty, input, key, null, ct);
         return result.IsSuccess ? Created($"/api/admin/library/items/{result.Value.GetProperty("id").GetGuid()}", result.Value) : Problem(result.Error!);
     }
     [Authorize(Policy = AuthorizationPolicies.PlatformAdministration), HttpGet("api/admin/library/items/{id:guid}")]
@@ -395,7 +402,11 @@ public abstract class ContentControllerBase : ControllerBase
                 .ToDictionary(g => g.Key.Length == 0 ? "$" : g.Key, g => g.Select(i => i.Message).Distinct().ToArray())
         });
     // errors (field -> messages) only when the gate named fields, e.g. infrastructureId on an AI scenario draft (BE#231).
-    protected ObjectResult Problem(AuthError error) => Problem(statusCode: error.Status, title: error.Message, extensions: error.Errors is null
-        ? new Dictionary<string, object?> { ["code"] = error.Code }
-        : new Dictionary<string, object?> { ["code"] = error.Code, ["errors"] = error.Errors });
+    protected ObjectResult Problem(AuthError error)
+    {
+        var extensions = new Dictionary<string, object?> { ["code"] = error.Code };
+        if (error.Errors is not null) extensions["errors"] = error.Errors;
+        if (error.Issues is not null) extensions["issues"] = error.Issues;
+        return Problem(statusCode: error.Status, title: error.Message, extensions: extensions);
+    }
 }
