@@ -61,6 +61,20 @@ BEGIN
    ) THEN RAISE EXCEPTION 'Expected exactly eight reviewed, active baseline templates'; END IF;
  END IF;
 
+ -- Matching counts alone cannot detect two assignments swapped within a slot.
+ -- Compare every baseline entry and every new assignment with a separately
+ -- verified reference. Existing non-baseline assignments stay untouched.
+ IF EXISTS (
+    SELECT FROM pg_temp.approved268 a FULL JOIN (
+      SELECT * FROM pg_temp.review268
+      WHERE family IS NOT NULL OR category_code IS DISTINCT FROM previous_category
+    ) r USING (item_id)
+    WHERE a.item_id IS NULL OR r.item_id IS NULL OR
+      (a.code,a.version_id,a.payload_hash,a.hours,a.category_code,a.family)
+      IS DISTINCT FROM
+      (r.code,r.version_id,r.payload_hash,r.hours,r.category_code,r.family)
+ ) THEN RAISE EXCEPTION 'Template approval mismatch. Check the independent reference before proceeding.'; END IF;
+
  -- A single item can appear in both slots through two different versions.
  -- Never split, clone, or silently reclassify a shared template.
  IF EXISTS (
@@ -88,11 +102,18 @@ BEGIN
    PERFORM public.content_invalidate('library',rec.id,rec.revision,jsonb_build_object('kind',rec.kind));
    PERFORM set_config('row_security','off',true);
  END LOOP;
+ -- Verify the exact eight baseline members and any approved additions.
+ -- Other eligible items can raise the total above two in either slot.
+ IF EXISTS (
+   SELECT FROM pg_temp.approved268 a
+   LEFT JOIN public.organization_library_items i ON i.id=a.item_id
+   LEFT JOIN LATERAL public.bc268_latest(i.id) v ON true
+   WHERE i.is_active IS NOT TRUE OR i.building_category_code IS DISTINCT FROM a.category_code
+      OR v.hours IS DISTINCT FROM a.hours
+ ) THEN RAISE EXCEPTION 'Approved template missing after assignment'; END IF;
  IF EXISTS (SELECT FROM public.bc268_template_counts() t JOIN public.building_categories c ON c.code=t.category_code
-   WHERE (c.is_active AND cardinality(public.bc268_blockers(c.code,t.counts))<>0)
-      OR (c.code IN ('School','Apartment') AND EXISTS(SELECT FROM pg_temp.review268)
-          AND t.counts <> '{"inHours":2,"offHours":2}'::jsonb))
- THEN RAISE EXCEPTION 'Active category not ready or baseline count mismatch'; END IF;
+   WHERE c.is_active AND cardinality(public.bc268_blockers(c.code,t.counts))<>0)
+ THEN RAISE EXCEPTION 'Active category not ready'; END IF;
  UPDATE public.building_categories SET version=version+1;
  UPDATE public.category_template_mode SET automatic=true WHERE singleton;
 END $cutover$;

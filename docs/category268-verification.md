@@ -14,6 +14,7 @@ Nhánh `feature/268-automatic-category-templates` xuất phát từ `origin/main
 | Từ 0/0 tới 1/1, duyệt và bật riêng, từ chối gắn tay, kiểm tra ETag và đổi giờ | `Category268_automatic_activation_checks_hours_approval_and_latest_etag` |
 | Hai Admin cùng thao tác khi chỉ còn một mẫu cần giữ | `Category268_two_admins_cannot_remove_last_slot_or_publish_it_away` |
 | Từ chối bản kiểm kê sai, liên kết dùng chung, chạy lại không đổi lịch sử và các mẫu đã tắt | `Category268_inventory_is_verified_and_cutover_preserves_versions_and_disabled_items` |
+| Kiểm tra 8 mẫu gốc khi Trường học đã có thêm một mẫu trong giờ, tổng 3/2 | `Category268_extra_classified_template_is_preserved_beyond_the_eight_baseline_items` |
 
 Một bài kiểm thử có thể đi qua nhiều bước. Bài đồng thời ghép ba cặp yêu cầu qua HTTP và kiểm tra trạng thái sau cùng. Bộ kiểm thử phân biệt dữ liệu do tài khoản quản trị chuẩn bị với lệnh nghiệp vụ qua API dùng tài khoản chỉ thuộc `fire3d_api`.
 
@@ -38,7 +39,19 @@ Mã BE tại `3532aff`, .NET SDK 10.0.402, PostgreSQL 17. Khi chạy nhóm SQL c
 | Chạy lại bài lỗi `Remove_revision_style_migration` trên database trống | 1/1 đạt. Bài này cần khởi tạo một mốc cũ hơn #267. Khi dùng bản có sẵn #267, EF Core đã cố chạy migration ngược và bị chặn |
 | IfcTests | 218 đạt, 5 lỗi khởi tạo Testcontainers, 0 bỏ qua. Cả 11 bài SQL dùng kết nối PostgreSQL chỉ định đều đạt và đã nằm trong 218 bài |
 
-Năm bài còn thiếu bằng chứng thuộc `PlaytestEntitlementContainmentTests` (2), `IfcWriteSqlTests` (2) và `ScenarioStoreTests` (1). Testcontainers báo `DockerUnavailableException` trên cả hai đầu kết nối Docker Desktop. Cần chạy lại bộ IFC khi Docker Engine phản hồi. Chưa chạy toàn bộ AuthTests ngoài bộ lọc trên.
+Khi Docker Desktop hoạt động lại, 5 bài gặp lỗi kết nối đều đạt. Chạy lại toàn bộ IfcTests tại `8134000` cho kết quả 223/223, không bỏ qua bài nào. Chưa chạy toàn bộ AuthTests ngoài bộ lọc trên.
+
+### Kiểm tra bổ sung sau review
+
+Trước sửa, cả hai bài kiểm tra chuyển dữ liệu đều thất bại. Sau sửa, chạy lại `dotnet test Fire3D.AuthTests --no-build --filter "FullyQualifiedName~Category268|FullyQualifiedName~Category265"` trên PostgreSQL 17 từ #267 với quyền ứng dụng giới hạn. Cả 9 bài #268 và 3 bài #265 đạt, không có bài bỏ qua. Kiểm tra trực tiếp bằng SQL còn xác nhận mẫu bổ sung thiếu dòng duyệt hoặc sai ID phiên bản đều bị chặn.
+
+| Thử trên PostgreSQL | Trước khi sửa | Sau khi sửa |
+|---|---|---|
+| Đổi chỗ cả loại và nhãn của hai mục cùng giờ, giữ tổng mỗi loại là 2/2 | Cho phép chuyển sai | Báo `Template approval mismatch`, giữ chế độ thủ công |
+| Trường học có thêm một mẫu trong giờ hợp lệ ngoài 8 mẫu gốc | Chặn chuyển vì tổng là 3/2 | Cho chuyển, giữ nguyên mẫu bổ sung và tổng 3/2 |
+| Đúng 8 mẫu, chạy hai lần | 2/2 cho mỗi loại | Vẫn 2/2, không phát sinh thêm sự kiện |
+
+Tệp xác minh tách khỏi tệp đề xuất. Test cũng kiểm tra thiếu dòng, sai ID và sai hash của phiên bản. Hai tệp phải được chuẩn bị độc lập. Nếu cùng sao chép từ một đề xuất sai thì việc so khớp sẽ không phát hiện được lỗi nghiệp vụ.
 
 ## Đối chiếu số liệu
 
@@ -46,4 +59,4 @@ Năm bài còn thiếu bằng chứng thuộc `PlaytestEntitlementContainmentTes
 - Trên bản thử từ #267, tài khoản quản trị đọc được kiểm kê. Tài khoản chỉ có SELECT và bị giới hạn theo dòng gặp lỗi như dự kiến. Khi gặp lỗi này, dừng và kiểm tra quyền của tài khoản chạy script.
 - Lần chuyển dữ liệu thử đầu bị hủy khi quyền ghi sự kiện thay đổi thư viện chịu ảnh hưởng của chế độ kiểm kê. Sau sửa, chỉ thao tác ghi sự kiện chạy theo chính sách của hàm ghi. Chạy script hai lần trên dữ liệu giả lập vẫn cho tổng cộng 8 sự kiện, 20 phiên bản, 12 mục tắt chưa gán loại với revision 1 và 8 mục đang bật với revision 2. Apartment và School đều có 2 mẫu trong giờ và 2 mẫu ngoài giờ.
 
-**Phạm vi bằng chứng** · Dữ liệu mẫu được tạo riêng cho test. Chưa đối chiếu ID và mã thật của 8 mẫu đang dùng, 12 mẫu ngừng dùng hay kịch bản đã áp dụng trên production. Trước khi chuyển cần kiểm kê và duyệt CSV của đúng môi trường. Không đưa CSV thực tế vào Git.
+**Phạm vi bằng chứng** · Ngoài dữ liệu giả lập, đã diễn tập trên database local với thông tin kiểm kê của 57 mục, gồm 8 mẫu đang bật và 49 mẫu đã tắt. Nội dung phiên bản được rút gọn để kiểm tra phép gán. Diễn tập này không xác minh toàn bộ nội dung kịch bản đã áp dụng. Trước khi chuyển thật, xuất lại danh sách đúng môi trường và đối chiếu với tệp duyệt. Không đưa CSV thực tế vào Git.
