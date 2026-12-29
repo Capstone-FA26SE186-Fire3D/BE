@@ -19,7 +19,7 @@ public sealed class BuildingReviewController(IBuildingReviewStore store) : Contr
 
     [HttpGet("/api/admin/building-categories")]
     [Authorize(Roles = "PlatformAdmin")]
-    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<AdminCategoryCatalog>(200)]
     public Task<IActionResult> AdminCategories(CancellationToken ct) => Run("AdminCategories", null, new { }, null, null, ct);
 
     /// <summary>Submit a hidden category for review. Calculation is FloorsOrArea or AreaOnly.</summary>
@@ -81,8 +81,9 @@ public sealed class BuildingReviewController(IBuildingReviewStore store) : Contr
     public Task<IActionResult> Templates(string code, CancellationToken ct) =>
         Run("GetTemplates", null, new { code }, null, null, ct);
 
-    /// <summary>Replace both slots with published ScenarioTemplate version IDs. A null clears a slot on a hidden category.</summary>
+    /// <summary>Legacy slots only. After cutover returns 409 TEMPLATE_LINKING_AUTOMATIC.</summary>
     [HttpPut("/api/admin/building-categories/{code}/templates")]
+    [ProducesResponseType<ProblemDetails>(409)]
     [Authorize(Roles = "PlatformAdmin")]
     [ProducesResponseType<JsonElement>(200)]
     [ProducesResponseType<ProblemDetails>(404)]

@@ -10,7 +10,7 @@ public sealed class AutomaticCategoryTemplates : Migration
 {
     protected override void Up(MigrationBuilder builder)
     {
-        foreach (var part in new[] { "AutoSchema", "AutoLibrary", "AutoCounts", "AutoProtection", "AutoGrants" })
+        foreach (var part in new[] { "AutoSchema", "AutoLibrary", "AutoCounts", "AutoProtection", "AutoAdmin", "AutoGrants" })
         {
             using var stream = typeof(AutomaticCategoryTemplates).Assembly.GetManifestResourceStream(
                 $"Fire3D.Infrastructure.Persistence.Sql.Categories.{part}.sql")!;

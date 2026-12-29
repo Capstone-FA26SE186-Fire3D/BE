@@ -348,6 +348,7 @@ public sealed class LibraryController(IContentGates gates) : ContentControllerBa
     /// <summary>Publishes a Draft version. 409 LIBRARY_CAPABILITY_UNSUPPORTED when a required capability is not offered by any active runtime catalog row.</summary>
     /// <remarks>Create/update reject invalid content with 422 CONTENT_INVALID and issues[] (code, path, message), for example RUBRIC_SCHEMA_VERSION_UNSUPPORTED at $.payload.rubric.schema_version, FIELD_UNKNOWN, STRING_INVALID, CAPABILITIES_INVALID.</remarks>
     [Authorize(Policy = AuthorizationPolicies.PlatformAdministration), HttpPost("api/admin/library/versions/{id:guid}/publish")]
+    [ProducesResponseType<ProblemDetails>(422)]
     [ProducesResponseType<LibraryVersionResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(403)]
