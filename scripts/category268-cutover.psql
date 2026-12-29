@@ -1,0 +1,6 @@
+\set ON_ERROR_STOP on
+BEGIN;
+\ir category268-review.sql
+\copy pg_temp.review268 FROM 'review268.csv' WITH (FORMAT csv,HEADER MATCH)
+\ir category268-apply.sql
+COMMIT;

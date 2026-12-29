@@ -1,0 +1,95 @@
+-- Run only through category268-cutover.psql, with the reviewed inventory
+-- in pg_temp.review268. An exception aborts the operator transaction.
+SET LOCAL search_path=pg_catalog,public,pg_temp;
+SET LOCAL row_security=off;
+SET LOCAL lock_timeout='10s';
+SET LOCAL statement_timeout='60s';
+SELECT pg_advisory_xact_lock(hashtextextended('fire3d:building-categories',0));
+
+DO $cutover$
+DECLARE rec record;
+BEGIN
+ IF (SELECT automatic FROM public.category_template_mode WHERE singleton FOR UPDATE) IS TRUE THEN
+   RAISE NOTICE 'Automatic linking already enabled. No data changed.';
+   RETURN;
+ END IF;
+ IF NOT EXISTS (SELECT FROM public.category_template_mode WHERE singleton) THEN
+   RAISE EXCEPTION 'Missing mode configuration';
+ END IF;
+
+ -- Lock the rows in the same order across operator sessions. New items,
+ -- category changes, activation, legacy links, publication and hiding use
+ -- the catalog lock. Draft content cannot affect the winning version.
+ PERFORM id FROM public.organization_library_items WHERE kind='ScenarioTemplate' ORDER BY id FOR UPDATE;
+ IF EXISTS (
+   WITH inventory AS (
+     SELECT i.id,i.code,i.is_active,i.revision,i.building_category_code,v.id AS vid,
+            v.version_number,v.payload_hash,v.payload#>>'{state,workingHours}' AS hours
+     FROM public.organization_library_items i
+     LEFT JOIN LATERAL (
+       SELECT id,version_number,payload_hash,payload FROM public.organization_library_versions
+       WHERE item_id=i.id AND status='Published' ORDER BY version_number DESC LIMIT 1
+     ) v ON true WHERE i.kind='ScenarioTemplate'
+   )
+   SELECT FROM inventory i FULL JOIN pg_temp.review268 r ON i.id=r.item_id
+   WHERE i.id IS NULL OR r.item_id IS NULL OR
+    (i.code,i.is_active,i.revision,i.vid,i.version_number,i.payload_hash,i.hours,i.building_category_code)
+    IS DISTINCT FROM
+    (r.code,r.active,r.revision,r.version_id,r.version_number,r.payload_hash,r.hours,r.previous_category)
+ ) THEN RAISE EXCEPTION 'Template inventory changed. Inspect IDs, codes, revisions and published versions.'; END IF;
+
+ IF EXISTS (SELECT FROM pg_temp.review268 r WHERE
+     (r.previous_category IS NOT NULL AND r.previous_category IS DISTINCT FROM r.category_code)
+     OR (r.category_code IS NOT NULL AND NOT EXISTS(SELECT FROM public.building_categories c WHERE c.code=r.category_code))
+     OR (r.category_code IS DISTINCT FROM r.previous_category AND
+        (NOT r.active OR r.version_id IS NULL OR r.hours IS NULL OR r.hours NOT IN ('InHours','OffHours'))))
+ THEN RAISE EXCEPTION 'Missing category, invalid publication, inactive item or attempted reassignment'; END IF;
+
+ -- Fresh installs with no templates have no legacy data to match.
+ IF EXISTS(SELECT FROM pg_temp.review268) THEN
+   IF EXISTS (
+     WITH required AS (
+       SELECT * FROM (VALUES ('CC-01','Apartment'),('CC-02','Apartment'),
+          ('TH-01','School'),('TH-02','School')) AS families(family,category_code)
+          CROSS JOIN (VALUES('InHours'),('OffHours')) AS slots(hours)
+     )
+     SELECT FROM required e FULL JOIN (
+        SELECT family,category_code,hours,count(*) AS n,bool_and(active) AS active
+        FROM pg_temp.review268 WHERE family IS NOT NULL GROUP BY family,category_code,hours
+     ) m USING (family,category_code,hours)
+     WHERE e.family IS NULL OR m.family IS NULL OR n<>1 OR NOT m.active
+   ) THEN RAISE EXCEPTION 'Expected exactly eight reviewed, active baseline templates'; END IF;
+ END IF;
+
+ -- A single item can appear in both slots through two different versions.
+ -- Never split, clone, or silently reclassify a shared template.
+ IF EXISTS (
+    SELECT FROM public.building_category_template_links l
+    JOIN public.organization_library_versions v ON v.id=l.version_id
+    JOIN public.building_categories c ON c.code=l.category_code
+    LEFT JOIN pg_temp.review268 r ON r.item_id=v.item_id
+    GROUP BY v.item_id
+    HAVING (count(*)>1 AND (bool_or(c.is_active) OR bool_or(r.category_code IS NOT NULL)))
+       OR bool_or(c.is_active AND (r.category_code IS DISTINCT FROM l.category_code
+         OR r.hours IS DISTINCT FROM l.hours OR r.active IS NOT TRUE OR v.status<>'Published'
+         OR v.payload#>>'{state,workingHours}' IS DISTINCT FROM l.hours))
+       OR bool_or(r.category_code IS NOT NULL AND r.category_code<>l.category_code)
+ ) THEN RAISE EXCEPTION 'Unresolved shared or mismatched legacy links. Review in manual mode.'; END IF;
+
+ FOR rec IN
+   UPDATE public.organization_library_items i
+   SET building_category_code=r.category_code,revision=i.revision+1,updated_at=clock_timestamp()
+   FROM pg_temp.review268 r WHERE r.item_id=i.id AND i.building_category_code IS NULL AND r.category_code IS NOT NULL
+   RETURNING i.id,i.revision,i.kind
+ LOOP
+   PERFORM public.content_invalidate('library',rec.id,rec.revision,jsonb_build_object('kind',rec.kind));
+ END LOOP;
+ IF EXISTS (SELECT FROM public.bc268_template_counts() t JOIN public.building_categories c ON c.code=t.category_code
+   WHERE (c.is_active AND cardinality(public.bc268_blockers(c.code,t.counts))<>0)
+      OR (c.code IN ('School','Apartment') AND EXISTS(SELECT FROM pg_temp.review268)
+          AND t.counts <> '{"inHours":2,"offHours":2}'::jsonb))
+ THEN RAISE EXCEPTION 'Active category not ready or baseline count mismatch'; END IF;
+ UPDATE public.building_categories SET version=version+1;
+ UPDATE public.category_template_mode SET automatic=true WHERE singleton;
+END $cutover$;
+SELECT * FROM public.bc268_template_counts() ORDER BY category_code;

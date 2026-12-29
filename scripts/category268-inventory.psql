@@ -1,0 +1,19 @@
+\set ON_ERROR_STOP on
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL row_security=off;
+SET LOCAL statement_timeout='30s';
+-- stdout is the CSV. Run psql -qX and redirect to a NEW file outside the repository.
+COPY (
+ SELECT i.id AS item_id,i.code,i.is_active AS active,i.revision,v.id AS version_id,
+        v.version_number,v.payload_hash,v.payload#>>'{state,workingHours}' AS hours,
+        i.building_category_code AS previous_category,i.building_category_code AS category_code,
+        NULL::text AS family
+ FROM public.organization_library_items i
+ LEFT JOIN LATERAL (
+   SELECT id,version_number,payload_hash,payload
+   FROM public.organization_library_versions
+   WHERE item_id=i.id AND status='Published'
+   ORDER BY version_number DESC LIMIT 1
+ ) v ON true WHERE i.kind='ScenarioTemplate' ORDER BY i.code
+) TO STDOUT WITH (FORMAT CSV, HEADER true);
+ROLLBACK;
