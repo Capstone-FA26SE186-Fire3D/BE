@@ -50,6 +50,7 @@ Trước sửa, cả hai bài kiểm tra chuyển dữ liệu đều thất bạ
 | Đổi chỗ cả loại và nhãn của hai mục cùng giờ, giữ tổng mỗi loại là 2/2 | Cho phép chuyển sai | Báo `Template approval mismatch`, giữ chế độ thủ công |
 | Trường học có thêm một mẫu trong giờ hợp lệ ngoài 8 mẫu gốc | Chặn chuyển vì tổng là 3/2 | Cho chuyển, giữ nguyên mẫu bổ sung và tổng 3/2 |
 | Đúng 8 mẫu, chạy hai lần | 2/2 cho mỗi loại | Vẫn 2/2, không phát sinh thêm sự kiện |
+| Tài khoản vận hành đọc đủ bảng nhưng không được gọi hàm nội bộ | Dừng ở `bc268_latest`, giao dịch hủy và số sự kiện vẫn là 0 | Chạy hai lần bằng cùng tài khoản, tổng 8 sự kiện, kết quả khớp với hàm đếm của ứng dụng |
 
 Tệp xác minh tách khỏi tệp đề xuất. Test cũng kiểm tra thiếu dòng, sai ID và sai hash của phiên bản. Hai tệp phải được chuẩn bị độc lập. Nếu cùng sao chép từ một đề xuất sai thì việc so khớp sẽ không phát hiện được lỗi nghiệp vụ.
 

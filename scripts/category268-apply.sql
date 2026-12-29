@@ -6,6 +6,24 @@ SET LOCAL lock_timeout='10s';
 SET LOCAL statement_timeout='60s';
 SELECT pg_advisory_xact_lock(hashtextextended('fire3d:building-categories',0));
 
+-- The migration login can read the underlying tables, but cannot execute
+-- the owner's private bc268_* helpers. Keep these views transaction-local.
+CREATE TEMP VIEW inventory268 AS
+ SELECT i.id,i.code,i.is_active,i.revision,i.building_category_code,v.id AS vid,
+        v.version_number,v.payload_hash,v.payload#>>'{state,workingHours}' AS hours
+ FROM public.organization_library_items i
+ LEFT JOIN LATERAL (
+   SELECT id,version_number,payload_hash,payload FROM public.organization_library_versions
+   WHERE item_id=i.id AND status='Published' ORDER BY version_number DESC LIMIT 1
+ ) v ON true WHERE i.kind='ScenarioTemplate';
+
+CREATE TEMP VIEW counts268 AS
+ SELECT c.code AS category_code,
+        count(*) FILTER (WHERE i.hours='InHours') AS in_hours,
+        count(*) FILTER (WHERE i.hours='OffHours') AS off_hours
+ FROM public.building_categories c LEFT JOIN pg_temp.inventory268 i
+ ON i.building_category_code=c.code AND i.is_active GROUP BY c.code;
+
 DO $cutover$
 DECLARE rec record;
 BEGIN
@@ -22,16 +40,7 @@ BEGIN
  -- the catalog lock. Draft content cannot affect the winning version.
  PERFORM id FROM public.organization_library_items WHERE kind='ScenarioTemplate' ORDER BY id FOR UPDATE;
  IF EXISTS (
-   WITH inventory AS (
-     SELECT i.id,i.code,i.is_active,i.revision,i.building_category_code,v.id AS vid,
-            v.version_number,v.payload_hash,v.payload#>>'{state,workingHours}' AS hours
-     FROM public.organization_library_items i
-     LEFT JOIN LATERAL (
-       SELECT id,version_number,payload_hash,payload FROM public.organization_library_versions
-       WHERE item_id=i.id AND status='Published' ORDER BY version_number DESC LIMIT 1
-     ) v ON true WHERE i.kind='ScenarioTemplate'
-   )
-   SELECT FROM inventory i FULL JOIN pg_temp.review268 r ON i.id=r.item_id
+   SELECT FROM pg_temp.inventory268 i FULL JOIN pg_temp.review268 r ON i.id=r.item_id
    WHERE i.id IS NULL OR r.item_id IS NULL OR
     (i.code,i.is_active,i.revision,i.vid,i.version_number,i.payload_hash,i.hours,i.building_category_code)
     IS DISTINCT FROM
@@ -106,15 +115,24 @@ BEGIN
  -- Other eligible items can raise the total above two in either slot.
  IF EXISTS (
    SELECT FROM pg_temp.approved268 a
-   LEFT JOIN public.organization_library_items i ON i.id=a.item_id
-   LEFT JOIN LATERAL public.bc268_latest(i.id) v ON true
+   LEFT JOIN pg_temp.inventory268 i ON i.id=a.item_id
    WHERE i.is_active IS NOT TRUE OR i.building_category_code IS DISTINCT FROM a.category_code
-      OR v.hours IS DISTINCT FROM a.hours
+      OR (i.vid,i.hours,i.payload_hash) IS DISTINCT FROM (a.version_id,a.hours,a.payload_hash)
  ) THEN RAISE EXCEPTION 'Approved template missing after assignment'; END IF;
- IF EXISTS (SELECT FROM public.bc268_template_counts() t JOIN public.building_categories c ON c.code=t.category_code
-   WHERE c.is_active AND cardinality(public.bc268_blockers(c.code,t.counts))<>0)
+ -- Mirror bc265_current and bc268_blockers without granting the operator
+ -- access to private functions. Eligibility is independent of the total.
+ IF EXISTS (
+   SELECT FROM public.building_categories c JOIN pg_temp.counts268 t ON t.category_code=c.code
+   WHERE c.is_active AND (
+     NOT EXISTS (SELECT FROM public.building_category_versions v
+                 WHERE v.category_code=c.code AND v.status='Approved'
+                   AND v.effective_date <= (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
+     OR (c.code NOT IN ('School','Apartment') AND (t.in_hours=0 OR t.off_hours=0))
+   ))
  THEN RAISE EXCEPTION 'Active category not ready'; END IF;
  UPDATE public.building_categories SET version=version+1;
  UPDATE public.category_template_mode SET automatic=true WHERE singleton;
 END $cutover$;
-SELECT * FROM public.bc268_template_counts() ORDER BY category_code;
+SELECT category_code,jsonb_build_object('inHours',in_hours,'offHours',off_hours) AS counts
+FROM pg_temp.counts268 ORDER BY category_code;
+DROP VIEW pg_temp.counts268, pg_temp.inventory268;
