@@ -51,11 +51,17 @@ public sealed class ContentGates(Fire3DDbContext db) : IContentGates
             "LEARN_VERSION_PUBLISHED" or "LIBRARY_VERSION_PUBLISHED" => "Published versions are immutable; create a new version.",
             "LEARN_POST_DELETED" => "Restore the post first.",
             "SLUG_EXISTS" => "The slug is already used.",
-            "TEMPLATE_IN_USE" => "Replace the linked template or disable the building category before hiding this item.",
+            "TEMPLATE_IN_USE" => "Publish another template for the same hours or disable the category first.",
+            "CONTENT_INVALID" => "Content does not satisfy its schema.",
+            "VALIDATION_ERROR" => "Check the supplied fields.",
             "LIBRARY_CODE_EXISTS" => "The library code is already used.",
             "LIBRARY_CAPABILITY_UNSUPPORTED" => "Every required capability must be offered by an active runtime catalog version.",
             _ => "Content request was rejected."
         };
-        return AuthResult<JsonElement>.Fail(code, message, value.GetProperty("status").GetInt32());
+        var errors = value.TryGetProperty("errors", out var fields) && fields.ValueKind == JsonValueKind.Object
+            ? fields.Deserialize<Dictionary<string,string[]>>(Json) : null;
+        var issues = value.TryGetProperty("issues", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.Deserialize<Fire3D.Application.Scenarios.Commands.ValidateScenarioDraft.ScenarioDraftValidationIssue[]>(Json) : null;
+        return new(default, new AuthError(code, message, value.GetProperty("status").GetInt32(), errors, Issues: issues));
     }
 }

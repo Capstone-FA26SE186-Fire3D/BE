@@ -54,7 +54,8 @@ public sealed record KnowledgeSourcePage(IReadOnlyList<KnowledgeSourceView> Item
 public sealed record UpdateLearnSituationRequest(string? Name = null, string? Description = null, bool? IsActive = null);
 public sealed record MediaValidationRequest(string Url);
 public sealed record MediaDescriptor(string Provider, string VideoId, string CanonicalUrl);
-public sealed record CreateLibraryItemRequest(string Kind, string Code);
+/// <param name="BuildingCategoryCode">Required for new ScenarioTemplate items after automatic linking is enabled. Use the exact code from the admin catalog.</param>
+public sealed record CreateLibraryItemRequest(string Kind, string Code, string? BuildingCategoryCode = null);
 /// <summary>Only isActive changes: code is the stable business key and kind fixes the payload schema, so both are immutable.</summary>
 public sealed record UpdateLibraryItemRequest(bool IsActive);
 /// <summary>Payload fields by kind: ScenarioTemplate {state (fet3d.editor/1), description?}, RubricSample {rubric, description?},
@@ -67,7 +68,7 @@ public sealed record LibraryVersionResponse(Guid Id, Guid ItemId, string Kind, s
 public sealed record LibraryVersionSummary(Guid Id, int VersionNumber, string Name, string Status, long Revision, DateTime? PublishedAt);
 /// <summary>Versions lists every version for admin reads and only Published ones for Organization reads, newest first.</summary>
 public sealed record LibraryItemResponse(Guid Id, string Kind, string Code, bool IsActive, long Revision, DateTime CreatedAt, DateTime UpdatedAt,
-    LibraryVersionResponse? LatestPublished, IReadOnlyList<LibraryVersionSummary> Versions);
+    LibraryVersionResponse? LatestPublished, IReadOnlyList<LibraryVersionSummary> Versions, string? BuildingCategoryCode = null);
 public sealed record LibraryItemPage(IReadOnlyList<LibraryItemResponse> Items, int Total, int Page, int PageSize);
 
 /// <summary>Gate result passthrough: JSON representations are returned as documented in docs/learn-library.md.</summary>

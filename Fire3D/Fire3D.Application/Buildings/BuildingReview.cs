@@ -11,6 +11,16 @@ public sealed record CategoryRulesRequest(string? Calculation, CategoryThreshold
 public sealed record CreateCategoryRequest(string? Label, string? Calculation, CategoryThreshold? Group1, CategoryThreshold? Group2,
     CategoryLegal? Legal, string? ScopeNote);
 public sealed record CategoryTemplatesRequest(Guid? InHoursTemplateVersionId, Guid? OffHoursTemplateVersionId);
+public sealed record TemplateCounts(long InHours, long OffHours);
+public sealed record AdminCategoryVersion(Guid VersionId, int Number, string Status, CategoryRulesRequest Rules,
+    DateTimeOffset SubmittedAt, string SubmittedLabel, Guid? SubmittedBy, DateTimeOffset? DecidedAt,
+    string? DecidedByName, string? Reason, bool Baseline);
+public sealed record AdminCategoryView(string Code, string Label, string? RuleKey, bool IsActive,
+    long Version, string Etag, string? ScopeNote, string? Calculation,
+    AdminCategoryVersion? Approved, AdminCategoryVersion? Latest, string[] ActivationBlockers,
+    TemplateCounts? TemplateCounts = null);
+public sealed record AdminCategoryCatalog(AdminCategoryView[] Items, bool SupportsReview,
+    string[] AllowedRuleKeys, bool SupportsTemplateCategories = false);
 public sealed record FacilityConfirmationRequest(Guid SourceRevisionId, Guid? SourceAttemptId, string Reason);
 
 public interface IBuildingReviewStore
