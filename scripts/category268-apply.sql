@@ -82,7 +82,11 @@ BEGIN
    FROM pg_temp.review268 r WHERE r.item_id=i.id AND i.building_category_code IS NULL AND r.category_code IS NOT NULL
    RETURNING i.id,i.revision,i.kind
  LOOP
+   -- The outbox writer runs as its own non-bypass owner. Let its INSERT
+   -- policy apply, then resume detecting incomplete operator visibility.
+   PERFORM set_config('row_security','on',true);
    PERFORM public.content_invalidate('library',rec.id,rec.revision,jsonb_build_object('kind',rec.kind));
+   PERFORM set_config('row_security','off',true);
  END LOOP;
  IF EXISTS (SELECT FROM public.bc268_template_counts() t JOIN public.building_categories c ON c.code=t.category_code
    WHERE (c.is_active AND cardinality(public.bc268_blockers(c.code,t.counts))<>0)

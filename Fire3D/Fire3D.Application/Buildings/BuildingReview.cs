@@ -14,7 +14,7 @@ public sealed record CategoryTemplatesRequest(Guid? InHoursTemplateVersionId, Gu
 public sealed record TemplateCounts(long InHours, long OffHours);
 public sealed record AdminCategoryVersion(Guid VersionId, int Number, string Status, CategoryRulesRequest Rules,
     DateTimeOffset SubmittedAt, string SubmittedLabel, Guid? SubmittedBy, DateTimeOffset? DecidedAt,
-    Guid? DecidedBy, string? DecidedByName, string? Reason, bool Baseline);
+    string? DecidedByName, string? Reason, bool Baseline);
 public sealed record AdminCategoryView(string Code, string Label, string? RuleKey, bool IsActive,
     long Version, string Etag, string? ScopeNote, string? Calculation,
     AdminCategoryVersion? Approved, AdminCategoryVersion? Latest, string[] ActivationBlockers,

@@ -41,8 +41,11 @@ public sealed partial class AuthIntegrationTests
         var night=await Add("NIGHT","OffHours");
         var both=await Category265(admin,code);
         Counts268(both,1,1);
+        Assert.False(both["isActive"]!.GetValue<bool>());
         Assert.Equal("NotApproved",Assert.Single(both["activationBlockers"]!.AsArray())!.ToString());
         await Api265(admin,HttpMethod.Put,path,412,activate,one["etag"]!.ToString());
+        Assert.Equal("TEMPLATE_LINKING_AUTOMATIC",(await Api265(admin,HttpMethod.Put,path+"/templates",409,
+            new {inHoursTemplateVersionId=(Guid?)null,offHoursTemplateVersionId=(Guid?)null},one["etag"]!.ToString()))["code"]!.ToString());
         await Api265(admin,HttpMethod.Put,path,422,activate,both["etag"]!.ToString());
         await Api265(expert,HttpMethod.Post,"/api/expert/reviews/"+row["latest"]!["versionId"]+"/approve",200,new {},"\"1\"");
         var ready=await Category265(admin,code);

@@ -42,11 +42,11 @@ DECLARE d text:=pg_get_functiondef('public.library_gate(text,uuid,uuid,uuid,json
 BEGIN
  -- UpdateItem already locks the catalog before its row in #265. Publish must
  -- also serialize with activation and cutover before taking a version lock.
- d:=bc265_replace(d,$n$IF p_action IN('CreateItem','CreateVersion') THEN$n$,$new$
+ d:=bc265_replace(d,$n$IF p_action='CreateItem' THEN$n$,$new$
  IF p_action='PublishVersion' THEN
   PERFORM pg_advisory_xact_lock(hashtextextended('fire3d:building-categories',0));
  END IF;
- IF p_action IN('CreateItem','CreateVersion') THEN$new$);
+ IF p_action='CreateItem' THEN$new$);
  d:=bc265_replace(d,$n$IF NOT (p_input->>'isActive')::boolean AND EXISTS($n$,
   $new$IF NOT bc268_automatic() AND NOT (p_input->>'isActive')::boolean AND EXISTS($new$);
  d:=bc265_replace(d,'UPDATE organization_library_items SET is_active=', $new$

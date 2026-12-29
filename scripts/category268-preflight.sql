@@ -1,6 +1,7 @@
 -- BE #268, PostgreSQL after #267. Run on a reviewed copy with read access
 -- to the complete catalog (including inactive items). No application payloads exported.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL row_security = off;
 SET LOCAL statement_timeout = '30s';
 SET LOCAL search_path = pg_catalog, public;
 

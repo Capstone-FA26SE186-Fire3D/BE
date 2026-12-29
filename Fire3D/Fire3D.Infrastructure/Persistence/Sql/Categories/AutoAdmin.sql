@@ -54,9 +54,9 @@ BEGIN
  IF op IN ('Categories','AdminCategories') THEN$new$);
 
  d:=pg_get_functiondef('public.bc265_templates(text,uuid,jsonb,bigint)'::regprocedure);
- EXECUTE bc265_replace(d,$n$FOREACH slot IN ARRAY ARRAY['InHours','OffHours'] LOOP$n$,$new$
+ EXECUTE bc265_replace(d,$n$IF expected<>c.version THEN$n$,$new$
  IF bc268_automatic() THEN
    RETURN jsonb_build_object('code','TEMPLATE_LINKING_AUTOMATIC','status',409);
  END IF;
- FOREACH slot IN ARRAY ARRAY['InHours','OffHours'] LOOP$new$);
+ IF expected<>c.version THEN$new$);
 END $patch$;
