@@ -56,4 +56,30 @@ public sealed partial class AuthIntegrationTests
             New268("TPL-PC06-CC-SCHOOL")))["code"]!.ToString());
         Assert.Equal(1L,await ScalarAsync($"SELECT count(*) FROM audit_logs WHERE target_id='{id}' AND target_entity='LibraryItem'"));
     }
+
+    [PostgresFact]
+    public async Task Category268_counts_choose_one_published_version_per_active_classified_item()
+    {
+        var (item,_) = await Template265("InHours");
+        await Template265("InHours"); // Unclassified legacy template.
+        async Task Counts(int day,int night) => Assert.Equal(1L,await ScalarAsync($"""
+            SELECT count(*) FROM bc268_template_counts('School')
+             WHERE counts=jsonb_build_object('inHours',{day},'offHours',{night})
+            """));
+        await Counts(0,0);
+        await ExecuteAsync($"UPDATE organization_library_items SET building_category_code='School' WHERE id='{item}'");
+        await Counts(1,0);
+        async Task Version(int number,string hours,bool draft=false) => await ExecuteAsync($"""
+            INSERT INTO organization_library_versions(id,item_id,version_number,name,payload,payload_hash,status,published_by,published_at,created_by,created_at,updated_at)
+            VALUES(gen_random_uuid(),'{item}',{number},'Test',jsonb_build_object('state',jsonb_build_object('workingHours','{hours}')),
+             repeat('a',64),'{(draft?"Draft":"Published")}',{(draft?"NULL":$"'{adminId}'")},{(draft?"NULL":"now()")},'{adminId}',now(),now())
+            """);
+        await Version(5,"OffHours",true);
+        await Counts(1,0);
+        await Version(3,"OffHours");
+        await Version(2,"InHours");
+        await Counts(0,1);
+        await Version(4,"invalid");
+        await Counts(0,0);
+    }
 }
