@@ -1,5 +1,7 @@
 # BE #265 · Hướng dẫn duyệt và bật loại công trình
 
+> Từ #268, kiểm tra `supportsTemplateCategories` trên danh mục Admin trước khi gắn mẫu. Nếu bằng `true`, làm theo [hướng dẫn tự động](automatic-category-templates.md) và bỏ qua bước gắn hai ID. Chỉ dùng các bước gắn mẫu thủ công dưới đây khi chưa chuyển chế độ.
+
 Admin nhập ngưỡng theo tài liệu nguồn. Chuyên viên PCCC được giao kiểm tra và quyết định. Khi đủ điều kiện, Admin bật loại để tổ chức chọn khi tạo hoặc sửa công trình. Đợt này chỉ thay BE. FE cần bổ sung màn hình gắn mẫu, trước mắt thao tác trên Swagger.
 
 ## Nâng cấp
