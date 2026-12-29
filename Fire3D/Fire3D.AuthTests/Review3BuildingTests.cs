@@ -26,14 +26,14 @@ public sealed class Review3RiskTests
     [InlineData("Apartment", 7)]
     [InlineData("School", 5)]
     public void Review3_floors_can_prove_highest_risk_without_area(string type, int floors)
-        => Assert.Equal("Group1", BuildingRiskGroup.Compute(type, floors, null));
+        => Assert.Equal("Group1", LegacyRiskReference.Compute(type, floors, null));
     [Theory]
     [InlineData("Apartment", 1)]
     [InlineData("Apartment", 5)]
     [InlineData("School", 1)]
     [InlineData("School", 3)]
     public void Review3_missing_area_is_unknown_unless_highest_group_proven(string type, int floors)
-        => Assert.Null(BuildingRiskGroup.Compute(type, floors, null));
+        => Assert.Null(LegacyRiskReference.Compute(type, floors, null));
 }
 public sealed partial class AuthIntegrationTests
 {
@@ -72,7 +72,7 @@ public sealed partial class AuthIntegrationTests
             // Production upgrades use an idempotent EF script. EF indents even
             // dollar-quoted SQL literals inside its conditional DO blocks.
             var script = migrator.GenerateScript("20261223130000_GeometryMapPreview",
-                "20261227130000_ConfirmedBuildingRiskGroup", MigrationsSqlGenerationOptions.Idempotent);
+                "20261228130000_ReviewedBuildingCategories", MigrationsSqlGenerationOptions.Idempotent);
             await Exec(script);
             await Exec(script);
             await migrator.MigrateAsync();
@@ -89,11 +89,14 @@ public sealed partial class AuthIntegrationTests
             })
                 Assert.Equal(false, await Value($"SELECT has_function_privilege('{role}','{signature}','EXECUTE')"));
             var original = JsonNode.Parse(history)!.AsObject();
+            original.Remove("category_version_id");
             original.Remove("risk_group");
             original.Remove("risk_rule_version");
             var upgraded = JsonNode.Parse((string)(await Value("SELECT to_jsonb(c)::text FROM building_facility_confirmations c"))!)!.AsObject();
             Assert.Null(upgraded["risk_group"]);
             Assert.Null(upgraded["risk_rule_version"]);
+            Assert.Null(upgraded["category_version_id"]);
+            upgraded.Remove("category_version_id");
             upgraded.Remove("risk_group");
             upgraded.Remove("risk_rule_version");
             Assert.True(JsonNode.DeepEquals(original, upgraded));
@@ -186,6 +189,20 @@ public sealed partial class AuthIntegrationTests
         var paths=root.GetProperty("paths");
         foreach(var path in new[]{"/api/building-categories","/api/admin/building-categories","/api/address-catalog/provinces","/api/address-catalog/wards","/api/buildings/{id}/facility-confirmations"})
             Assert.True(paths.GetProperty(path).TryGetProperty("get",out _));
+        foreach (var (path, method, headers) in new[]
+        {
+            ("/api/admin/building-categories", "post", new[] { "Idempotency-Key" }),
+            ("/api/admin/building-categories/{code}/versions", "post", new[] { "If-Match", "Idempotency-Key" }),
+            ("/api/admin/building-categories/{code}/templates", "put", new[] { "If-Match" })
+        })
+        {
+            var operation = paths.GetProperty(path).GetProperty(method);
+            foreach (var header in headers)
+                Assert.Contains(operation.GetProperty("parameters").EnumerateArray(), p =>
+                    p.GetProperty("name").GetString() == header && p.GetProperty("required").GetBoolean());
+            Assert.True(operation.GetProperty("responses").GetProperty(method == "post" ? "201" : "200")
+                .GetProperty("headers").TryGetProperty("ETag",out _));
+        }
         var confirm=paths.GetProperty("/api/buildings/{id}/facility-confirmations").GetProperty("post");
         foreach(var header in new[]{"If-Match","Idempotency-Key"})
             Assert.Contains(confirm.GetProperty("parameters").EnumerateArray(),p=>p.GetProperty("name").GetString()==header && p.GetProperty("required").GetBoolean());
@@ -405,7 +422,7 @@ public sealed partial class AuthIntegrationTests
         await using var connection = new NpgsqlConnection(testConnection);
         await connection.OpenAsync();
         await using var cmd = new NpgsqlCommand("""
-            SELECT kind,floors,area,facility_risk_group_v1(kind,floors,area)
+            SELECT kind,floors,area,facility_risk_group_v1(kind,floors,area),bc265_risk(kind,floors,area)
             FROM unnest(ARRAY['School','Apartment','Other']) kind
             CROSS JOIN generate_series(1,8) floors
             CROSS JOIN unnest(ARRAY[NULL,999.99,1000,1000.01,1499.99,1500,1500.01,2999.99,3000,3000.01]) area
@@ -414,8 +431,9 @@ public sealed partial class AuthIntegrationTests
         var n = 0;
         while (await reader.ReadAsync())
         {
-            Assert.Equal(BuildingRiskGroup.Compute(reader.GetString(0),reader.GetInt32(1),reader.IsDBNull(2) ? null : reader.GetDecimal(2)),
+            Assert.Equal(LegacyRiskReference.Compute(reader.GetString(0),reader.GetInt32(1),reader.IsDBNull(2) ? null : reader.GetDecimal(2)),
                 reader.IsDBNull(3) ? null : reader.GetString(3));
+            Assert.Equal(reader.GetValue(3), reader.GetValue(4));
             n++;
         }
         Assert.Equal(240, n);
@@ -447,7 +465,7 @@ public sealed partial class AuthIntegrationTests
     }
 
     [PostgresFact]
-    public async Task Review3_catalog_admin_uses_etag_and_disallows_new_supported_category()
+    public async Task Review3_catalog_admin_uses_etag_and_disallows_creating_categories_via_put()
     {
         using var admin = await RoleClient("PlatformAdmin");
         var catalog = await admin.GetFromJsonAsync<JsonElement>("/api/admin/building-categories");
@@ -464,8 +482,8 @@ public sealed partial class AuthIntegrationTests
         var nextTag=(await changed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("etag").GetString()!;
         Assert.Equal(HttpStatusCode.UnprocessableEntity,(await Put("Apartment",new {label="Residential",isActive=true,ruleKey="School"},nextTag)).StatusCode);
         Assert.Equal(HttpStatusCode.PreconditionFailed, (await Put("Apartment", new {label="Old",isActive=true,ruleKey="Apartment"}, tag)).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Put("CollectiveHousing",new {label="Test only",isActive=true,ruleKey="Apartment"}, "\"0\"")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Put("CollectiveHousing",new {label="Test only",isActive=false,ruleKey="Apartment"}, "\"0\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Put("CollectiveHousing",new {label="Test only",isActive=true,ruleKey="Apartment"}, "\"0\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Put("CollectiveHousing",new {label="Test only",isActive=false,ruleKey="Apartment"}, "\"0\"")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await Put("Apartment",new {label="Residential",isActive=false,ruleKey="Apartment"},nextTag)).StatusCode);
         var tenant=await SeedAiTenant();
         using var org=await RoleClient("OrganizationUser",tenant.Org);

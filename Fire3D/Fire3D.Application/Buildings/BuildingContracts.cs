@@ -5,7 +5,7 @@ namespace Fire3D.Application.Buildings;
 public sealed record CreateBuildingContactRequest(string ContactName, string? ContactRole, string? Phone, string? Email, bool IsPrimary);
 public sealed record CreateBuildingLocationRequest(string? Address, string? City, string? District, decimal? Latitude, decimal? Longitude, string? Geojson, string? ProvinceCode = null, string? WardCode = null);
 
-/// <summary>buildingType: Apartment or School (BE#212). The PC06 facility fields are optional; riskGroup is computed by the server.</summary>
+/// <summary>buildingType: active code from GET /api/building-categories. The PC06 facility fields are optional; riskGroup is computed by the server.</summary>
 public sealed record CreateBuildingRequest(
     string Name,
     string? BuildingType,
@@ -20,7 +20,7 @@ public sealed record CreateBuildingRequest(
     IReadOnlyList<EmergencyContact>? EmergencyContacts = null);
 
 /// <summary>Replaces the editable fields, including the PC06 facility fields (omitted ones are cleared). buildingType must be chosen again
-/// for a legacy Building whose type was not Apartment or School.</summary>
+/// when the declaration is incomplete.</summary>
 public sealed record UpdateBuildingRequest(
     string Name,
     string? BuildingType,
@@ -55,8 +55,8 @@ public sealed record BuildingResponse(
     IReadOnlyList<EmergencyContact>? EmergencyContacts = null,
     Guid? SignedPlanDocumentId = null)
 {
-    public string RiskStatus => BuildingRiskGroup.Status(BuildingType, TotalFloors, FloorAreaSquareMeters);
-    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
+    public string RiskStatus => RiskGroup is null ? "Incomplete" : "Complete";
+    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, RiskGroup, FloorAreaSquareMeters);
 }
 
 public sealed record BuildingSummaryResponse(
@@ -70,8 +70,8 @@ public sealed record BuildingSummaryResponse(
     string? RiskGroup = null,
     decimal? FloorAreaSquareMeters = null)
 {
-    public string RiskStatus => BuildingRiskGroup.Status(BuildingType, TotalFloors, FloorAreaSquareMeters);
-    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, TotalFloors, FloorAreaSquareMeters);
+    public string RiskStatus => RiskGroup is null ? "Incomplete" : "Complete";
+    public string[] RiskMissingFields => BuildingRiskGroup.MissingFields(BuildingType, RiskGroup, FloorAreaSquareMeters);
 }
 
 public sealed record BuildingFilter(int Page, int PageSize, string? Search, bool? IsActive);

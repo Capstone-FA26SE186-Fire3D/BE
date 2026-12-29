@@ -26,10 +26,10 @@ public sealed class BuildingPc06RuleTests
     [InlineData("School", 1, 1500.0, "Group2")]
     [InlineData("School", 2, 1499.99, "BelowThreshold")]
     public void Risk_group_follows_the_decree_thresholds(string type, int floors, double? area, string? expected) =>
-        Assert.Equal(expected, BuildingRiskGroup.Compute(type, floors, area is null ? null : (decimal)area.Value));
+        Assert.Equal(expected, LegacyRiskReference.Compute(type, floors, area is null ? null : (decimal)area.Value));
 
     [Fact]
-    public void Risk_group_needs_a_building_type() => Assert.Null(BuildingRiskGroup.Compute(null, 10, 10000m));
+    public void Risk_group_needs_a_building_type() => Assert.Null(LegacyRiskReference.Compute(null, 10, 10000m));
 
     [Fact]
     public void Facility_fields_are_validated()
@@ -49,9 +49,9 @@ public sealed class BuildingPc06RuleTests
 
 public sealed partial class AuthIntegrationTests
 {
-    // BE#212 acceptance through the API: only Apartment/School, server-computed risk group, facility fields round trip.
+    // With just the imported rules, an unknown category is rejected. Both original types still round trip.
     [PostgresFact]
-    public async Task Buildings_take_only_apartment_or_school_and_report_the_risk_group()
+    public async Task Buildings_reject_unknown_categories_and_report_the_risk_group()
     {
         var tenant = await SeedAiTenant();
         using var org = await RoleClient("OrganizationUser", tenant.Org);

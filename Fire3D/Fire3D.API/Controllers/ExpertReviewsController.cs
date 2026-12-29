@@ -21,12 +21,12 @@ namespace Fire3D.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ExpertReviewsController(IExpertReviews reviews) : ControllerBase
 {
-    /// <summary>The thẩm định queue. kind: Scenario | Infrastructure (both when omitted); status: Submitted (default) | Approved | Rejected;
+    /// <summary>The thẩm định queue. kind: Scenario | Infrastructure | BuildingCategory (all when omitted); status: Submitted (default) | Approved | Rejected;
     /// assignee: me (default, items assigned to you) | all (every item; items of other experts are read-only).</summary>
     /// <remarks>Submitted items are oldest first; decided items newest decision first. pageSize 1-100, default 20. Items carry assigneeId,
     /// assigneeName and assignedAt.</remarks>
     [HttpGet("/api/expert/reviews")]
-    [ProducesResponseType<PageResponse<ExpertReviewItem>>(200)]
+    [ProducesResponseType<ExpertReviewPage>(200)]
     [ProducesResponseType<ProblemDetails>(400)]
     public async Task<IActionResult> List([FromQuery] string? kind = null, [FromQuery] string? status = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
         [FromQuery] string? assignee = null, CancellationToken ct = default)
@@ -108,7 +108,10 @@ public sealed class ExpertReviewsController(IExpertReviews reviews) : Controller
             System.Globalization.CultureInfo.InvariantCulture, out revision) && revision > 0;
     }
 
-    private IActionResult Respond<T>(AuthResult<T> result) => result.IsSuccess ? Ok(result.Value)
+    private IActionResult Respond<T>(AuthResult<T> result) => result.IsSuccess
+        ? result.Value is PageResponse<ExpertReviewItem> page
+            ? Ok(new ExpertReviewPage(page.Items, page.TotalCount, page.Page, page.PageSize))
+            : Ok(result.Value)
         : Error(result.Error!.Status, result.Error.Code, result.Error.Message, result.Error.Errors);
 
     private ObjectResult Error(int status, string code, string title, IReadOnlyDictionary<string, string[]>? errors = null)

@@ -19,11 +19,11 @@ namespace Fire3D.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AdminExpertReviewsController(IExpertReviews reviews) : ControllerBase
 {
-    /// <summary>Thẩm định items with their assignee. kind: Scenario | Infrastructure; status: Submitted (default) | Approved | Rejected;
+    /// <summary>Thẩm định items with their assignee. kind: Scenario | Infrastructure | BuildingCategory; status: Submitted (default) | Approved | Rejected;
     /// assigneeId: one expert's items; organizationId: one organization's items (BE#247).</summary>
     /// <remarks>Same item shape and order as GET /api/expert/reviews (assigneeId, assigneeName, assignedAt). pageSize 1-100, default 20.</remarks>
     [HttpGet("/api/admin/reviews")]
-    [ProducesResponseType<PageResponse<ExpertReviewItem>>(200)]
+    [ProducesResponseType<ExpertReviewPage>(200)]
     [ProducesResponseType<ProblemDetails>(400)]
     public async Task<IActionResult> List([FromQuery] string? kind = null, [FromQuery] string? status = null, [FromQuery] Guid? assigneeId = null,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] Guid? organizationId = null, CancellationToken ct = default)
@@ -59,7 +59,10 @@ public sealed class AdminExpertReviewsController(IExpertReviews reviews) : Contr
     public async Task<IActionResult> Reassign(Guid id, [FromBody] ExpertReassignRequest request, CancellationToken ct)
         => Respond(await reviews.ReassignAsync(User.GetActorId(), User.GetSessionFamilyId(), id, request ?? new(null, null), ct));
 
-    private IActionResult Respond<T>(AuthResult<T> result) => result.IsSuccess ? Ok(result.Value)
+    private IActionResult Respond<T>(AuthResult<T> result) => result.IsSuccess
+        ? result.Value is PageResponse<ExpertReviewItem> page
+            ? Ok(new ExpertReviewPage(page.Items, page.TotalCount, page.Page, page.PageSize))
+            : Ok(result.Value)
         : Problem(statusCode: result.Error!.Status, title: result.Error.Message,
             extensions: new Dictionary<string, object?> { ["code"] = result.Error.Code, ["errors"] = result.Error.Errors });
 }

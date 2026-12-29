@@ -27,7 +27,11 @@
 | POST | /api/admin/billing/quota-policies | Bearer | None | 201, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/admin/billing/quota-policies/{id} | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
 | GET | /api/admin/building-categories | Bearer | None | 200 |
-| PUT | /api/admin/building-categories/{code} | Bearer | If-Match | 200, 412, 422, 428 |
+| POST | /api/admin/building-categories | Bearer | Idempotency-Key | 201, 400, 409, 422 |
+| PUT | /api/admin/building-categories/{code} | Bearer | If-Match | 200, 404, 409, 412, 422, 428 |
+| GET | /api/admin/building-categories/{code}/templates | Bearer | None | 200, 404 |
+| PUT | /api/admin/building-categories/{code}/templates | Bearer | If-Match | 200, 404, 412, 422, 428 |
+| POST | /api/admin/building-categories/{code}/versions | Bearer | If-Match, Idempotency-Key | 201, 400, 404, 409, 412, 422, 428 |
 | GET | /api/admin/buildings/{buildingId}/trials | Bearer | None | 200, 401, 403, 404 |
 | POST | /api/admin/buildings/{buildingId}/trials | Bearer | None | 201, 400, 401, 403, 404, 409 |
 | PATCH | /api/admin/buildings/{buildingId}/trials/{entitlementId} | Bearer | None | 200, 400, 401, 403, 404, 409 |
@@ -72,7 +76,7 @@
 | GET | /api/admin/library/items | Bearer | None | 200, 400, 401, 403 |
 | POST | /api/admin/library/items | Bearer | Idempotency-Key | 201, 400, 401, 403, 409 |
 | GET | /api/admin/library/items/{id} | Bearer | None | 200, 401, 403, 404 |
-| PATCH | /api/admin/library/items/{id} | Bearer | If-Match | 200, 400, 401, 403, 404, 412, 428 |
+| PATCH | /api/admin/library/items/{id} | Bearer | If-Match | 200, 400, 401, 403, 404, 409, 412, 428 |
 | POST | /api/admin/library/items/{id}/versions | Bearer | Idempotency-Key | 201, 401, 403, 404, 422 |
 | GET | /api/admin/library/versions/{id} | Bearer | None | 200, 401, 403, 404 |
 | PUT | /api/admin/library/versions/{id} | Bearer | If-Match | 200, 401, 403, 404, 409, 412, 422, 428 |

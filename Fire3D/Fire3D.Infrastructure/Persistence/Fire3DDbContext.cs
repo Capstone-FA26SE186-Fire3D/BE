@@ -7,6 +7,10 @@ namespace Fire3D.Infrastructure.Persistence;
 
 public partial class Fire3DDbContext : DbContext
 {
+    [DbFunction("bc265_risk", "public")]
+    public static string? CurrentBuildingRisk(string? code, int floors, decimal? area) =>
+        throw new NotSupportedException("SQL projection only.");
+
     public Fire3DDbContext(DbContextOptions<Fire3DDbContext> options)
         : base(options)
     {

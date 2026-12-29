@@ -22,16 +22,77 @@ public sealed class BuildingReviewController(IBuildingReviewStore store) : Contr
     [ProducesResponseType<JsonElement>(200)]
     public Task<IActionResult> AdminCategories(CancellationToken ct) => Run("AdminCategories", null, new { }, null, null, ct);
 
-    /// <summary>Changes a category label or active state. Existing rule keys are immutable; additional categories stay inactive drafts.</summary>
+    /// <summary>Submit a hidden category for review. Calculation is FloorsOrArea or AreaOnly.</summary>
+    [HttpPost("/api/admin/building-categories")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ProducesResponseType<JsonElement>(201)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    [ProducesResponseType<ProblemDetails>(422)]
+    [ResponseHeader("ETag")]
+    public Task<IActionResult> CreateCategory(CreateCategoryRequest request,
+        [FromHeader(Name = "Idempotency-Key"), RequiredRequestHeader] string? key, CancellationToken ct) =>
+        Submit("CreateCategory", request, request.Legal, key, null, ct);
+
+    /// <summary>Submit replacement rules. Current rules remain in force pending approval and effective date.</summary>
+    [HttpPost("/api/admin/building-categories/{code}/versions")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ProducesResponseType<JsonElement>(201)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    [ProducesResponseType<ProblemDetails>(412)]
+    [ProducesResponseType<ProblemDetails>(422)]
+    [ProducesResponseType<ProblemDetails>(428)]
+    [ResponseHeader("ETag")]
+    public Task<IActionResult> SubmitCategory(string code, CategoryRulesRequest request,
+        [FromHeader(Name = "If-Match"), RequiredRequestHeader] string? ifMatch,
+        [FromHeader(Name = "Idempotency-Key"), RequiredRequestHeader] string? key, CancellationToken ct) =>
+        Submit("SubmitCategory", new { code, request.Calculation, request.Group1, request.Group2, request.Legal, request.ScopeNote },
+            request.Legal, key, ifMatch, ct);
+
+    private Task<IActionResult> Submit(string action, object body, CategoryLegal? legal, string? key, string? tag, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(legal?.SourceUrl, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps || url.UserInfo.Length != 0)
+            return Task.FromResult<IActionResult>(Failure(new AuthError("VALIDATION_ERROR", "Invalid source URL.", 422,
+                new Dictionary<string, string[]> { ["legal.sourceUrl"] = ["Provide an HTTPS link to the source document."] })));
+        return Run(action, null, body, key, tag, ct);
+    }
+
+    /// <summary>Rename, enable or hide an existing category. This route cannot create categories.</summary>
     [HttpPut("/api/admin/building-categories/{code}")]
     [Authorize(Roles = "PlatformAdmin")]
     [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
     [ProducesResponseType<ProblemDetails>(412)]
     [ProducesResponseType<ProblemDetails>(422)]
     [ProducesResponseType<ProblemDetails>(428)]
     public Task<IActionResult> Category(string code, BuildingCategoryRequest request,
         [FromHeader(Name = "If-Match"), RequiredRequestHeader] string? ifMatch, CancellationToken ct) =>
         Run("PutCategory", null, new { code, request.Label, request.IsActive, request.RuleKey }, null, ifMatch, ct);
+
+    /// <summary>Read both pinned template version IDs and the current category ETag.</summary>
+    [HttpGet("/api/admin/building-categories/{code}/templates")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ResponseHeader("ETag")]
+    public Task<IActionResult> Templates(string code, CancellationToken ct) =>
+        Run("GetTemplates", null, new { code }, null, null, ct);
+
+    /// <summary>Replace both slots with published ScenarioTemplate version IDs. A null clears a slot on a hidden category.</summary>
+    [HttpPut("/api/admin/building-categories/{code}/templates")]
+    [Authorize(Roles = "PlatformAdmin")]
+    [ProducesResponseType<JsonElement>(200)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(412)]
+    [ProducesResponseType<ProblemDetails>(422)]
+    [ProducesResponseType<ProblemDetails>(428)]
+    [ResponseHeader("ETag")]
+    public Task<IActionResult> Templates(string code, CategoryTemplatesRequest request,
+        [FromHeader(Name = "If-Match"), RequiredRequestHeader] string? ifMatch, CancellationToken ct) =>
+        Run("PutTemplates", null, new { code, request.InHoursTemplateVersionId, request.OffHoursTemplateVersionId }, null, ifMatch, ct);
 
     [HttpGet("/api/address-catalog/provinces")]
     [ProducesResponseType<JsonElement>(200)]
@@ -75,18 +136,33 @@ public sealed class BuildingReviewController(IBuildingReviewStore store) : Contr
     private async Task<IActionResult> Run(string action, Guid? building, object input, string? key, string? tag, CancellationToken ct)
     {
         long? expected = null;
-        if (action is "Confirm" or "PutCategory")
+        if (action is "Confirm" or "PutCategory" or "SubmitCategory" or "PutTemplates")
         {
             if (string.IsNullOrWhiteSpace(tag)) return Failure("PRECONDITION_REQUIRED", "Send the ETag in If-Match.", 428);
-            // Category creation uses the explicit absent-row ETag "0".
+            // Legacy clients may still send "0" for an absent code. The gate returns 404.
             if (action == "PutCategory" && tag == "\"0\"") expected = 0;
             else if (BuildingEtag.TryParse(tag, out var parsed)) expected = parsed;
             else return Failure("VALIDATION_ERROR", "If-Match must be a quoted version.", 400);
         }
+        // PostgreSQL jsonb cannot store U+0000. Report the original form
+        // path rather than letting a malformed text field fail at the DB.
+        if (action is "PutCategory" or "CreateCategory" or "SubmitCategory")
+        {
+            var obj = JsonSerializer.SerializeToElement(input, JsonSerializerOptions.Web);
+            foreach (var path in new[] { "label", "ruleKey", "scopeNote", "legal.document", "legal.section", "legal.effectiveDate", "legal.sourceUrl" })
+            {
+                var field = obj;
+                foreach (var part in path.Split('.'))
+                    if (field.ValueKind != JsonValueKind.Object || !field.TryGetProperty(part, out field)) break;
+                if (field.ValueKind == JsonValueKind.String && field.GetString()!.Contains('\0'))
+                    return Failure(new AuthError("VALIDATION_ERROR", "Unsupported character.", 422,
+                        new Dictionary<string, string[]> { [path] = ["Remove the NUL character."] }));
+            }
+        }
         var result = await store.ExecuteAsync(action, User.GetActorId(), User.GetSessionFamilyId(), building, input, key, expected, ct);
         if (!result.IsSuccess) return Failure(result.Error!);
         if (result.Value.TryGetProperty("etag", out var etag)) Response.Headers.ETag = etag.GetString();
-        return Ok(result.Value);
+        return action is "CreateCategory" or "SubmitCategory" ? StatusCode(201, result.Value) : Ok(result.Value);
     }
 
     private ObjectResult Failure(AuthError error) => Problem(statusCode: error.Status, title: error.Message,

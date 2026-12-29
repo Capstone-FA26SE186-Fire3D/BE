@@ -24,9 +24,12 @@ internal static class JsonCommandGate
  // Codes a client shows to a person get their own sentence; everything else keeps the generic one.
  private static string Message(string code)=>code switch
  {
+  "CATEGORY_NAME_TAKEN"=>"Another building category already uses this name.",
+  "CATEGORY_VERSION_PENDING"=>"Wait for the submitted version to be reviewed before submitting another.",
+  "CATEGORY_NOT_READY"=>"Check approval, effective date and both published templates before activation.",
+  "BUILDING_CATEGORY_RULE_IMMUTABLE"=>"Submit a new version to change category rules.",
   "FACILITY_GEOMETRY_REQUIRED"=>"Process the IFC model successfully before confirming this facility.",
   "FACILITY_INVENTORY_REQUIRED"=>"Run IFC processing with a worker that provides the complete inventory before confirming this facility.",
-  "BUILDING_CATEGORY_RULE_IMMUTABLE"=>"Existing category rule keys cannot change; additional categories must stay inactive drafts.",
   "PLAN_SCENARIO_COVERAGE_INCOMPLETE"=>"Publishing needs an Approved situation in working hours and one outside them on this fire infrastructure (errors.workingHours lists what is missing).",
   "FIRE_INFRASTRUCTURE_NOT_APPROVED"=>"Use a fire infrastructure version that passed thẩm định (Approved).",
   "FIRE_INFRASTRUCTURE_LOCKED"=>"An Approved fire infrastructure is locked; create a new version to change it.",

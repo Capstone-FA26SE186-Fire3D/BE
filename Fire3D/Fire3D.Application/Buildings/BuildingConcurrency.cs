@@ -41,7 +41,7 @@ internal static class BuildingMapping
         building.TotalFloors, building.IsActive, building.OrganizationId, building.CreatedAt, building.UpdatedAt,
         building.BuildingLocation is { } l ? new BuildingLocationResponse(l.Id, l.Address, l.City, l.District, l.Latitude, l.Longitude, l.Geojson, l.ProvinceCode, l.WardCode) : null,
         building.BuildingContact is { } c ? new BuildingContactResponse(c.Id, c.ContactName, c.ContactRole, c.Phone, c.Email, c.IsPrimary) : null,
-        BuildingRiskGroup.Compute(building.BuildingType, building.TotalFloors, building.FloorAreaSquareMeters), building.FloorAreaSquareMeters,
+        building.CurrentRiskGroup, building.FloorAreaSquareMeters,
         building.FacilityHeadName, building.FacilityHeadPhone, BuildingFacility.Force(building), BuildingFacility.Contacts(building), building.SignedPlanDocumentId);
 }
 
