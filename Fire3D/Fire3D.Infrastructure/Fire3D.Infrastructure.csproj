@@ -195,4 +195,5 @@
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiChargeAccounting.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiChargeAccounting.sql" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiChargeDecisions.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiChargeDecisions.sql" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiChargeCosts.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiChargeCosts.sql" /></ItemGroup>
 </Project>
