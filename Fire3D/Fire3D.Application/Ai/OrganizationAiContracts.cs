@@ -267,7 +267,7 @@ public static partial class OrganizationAiInput
             ["bimAnchors"] = anchors,
             ["usage"] = new JsonObject { ["units"] = Units("provider_units"), ["inputTokens"] = Units("input_tokens"), ["outputTokens"] = Units("output_tokens") },
             ["modelVersion"] = PlainOrNull(usage?["model_version"]),
-            ["accounting"] = usage?["accounting_version"] is JsonValue ver && ver.TryGetValue<int>(out var version) && version == 1
+            ["accounting"] = usage?["accounting_version"] is JsonValue ver && ver.TryGetValue<int>(out var reportVersion) && reportVersion == 1
                 ? JsonSerializer.SerializeToNode(ProviderAccounting.Parse(usage["calls"]), JsonSerializerOptions.Web) : null,
             ["raw"] = violation is null ? null : body.DeepClone()
         }, violation);

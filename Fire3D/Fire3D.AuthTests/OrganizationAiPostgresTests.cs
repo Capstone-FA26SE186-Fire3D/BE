@@ -216,7 +216,7 @@ public sealed partial class AuthIntegrationTests
                 // The provider commits the work, then the connection drops before the response arrives.
                 if (request.Method == HttpMethod.Post) { committed.Add(body!["request_id"]!.ToString()); throw new HttpRequestException(HttpRequestError.ResponseEnded, "dropped"); }
                 var requested = request.RequestUri!.Segments[^1];
-                return committed.Contains(requested) ? FakeFastApi.Json(FakeFastApi.Answer(requested, source, 40)) : new(HttpStatusCode.NotFound);
+                return committed.Contains(requested) ? FakeFastApi.Json(FakeFastApi.Answer(requested, source, 40)) : new(HttpStatusCode.NotFound) { Content=JsonContent.Create(new { code="AI_REQUEST_NOT_FOUND" }) };
             };
             var worker = AiWorker(runtime, fake);
             Assert.True(await worker.RunOnceAsync(default));

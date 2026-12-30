@@ -134,7 +134,21 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
                 try { parsed = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token); } catch (JsonException) { }
                 return new(AiCallStatus.Completed, parsed ?? new JsonObject());
             }
-            if (lookup) return response.StatusCode == HttpStatusCode.NotFound ? new(AiCallStatus.NotFound) : new(AiCallStatus.Unknown, Reason: ((int)response.StatusCode).ToString());
+            if (lookup)
+            {
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    // A proxy or a wrong route can also return 404. Only the adapter can confirm non-delivery.
+                    try
+                    {
+                        var error = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token);
+                        if (error?["code"] is JsonValue code && code.TryGetValue<string>(out var value)
+                            && value == "AI_REQUEST_NOT_FOUND") return new(AiCallStatus.NotFound);
+                    }
+                    catch (Exception e) when (e is JsonException or NotSupportedException) { }
+                }
+                return new(AiCallStatus.Unknown, Reason: ((int)response.StatusCode).ToString());
+            }
             if ((int)response.StatusCode is 400 or 422)
             {
                 // The refusal may name the pinned input it could not use (hash mismatch, source or revision unavailable).

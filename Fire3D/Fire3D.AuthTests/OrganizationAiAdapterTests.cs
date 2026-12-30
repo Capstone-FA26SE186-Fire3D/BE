@@ -76,7 +76,9 @@ public sealed class OrganizationAiAdapterTests
     public async Task Lookup_distinguishes_missing_records_and_timeouts_and_honours_caller_cancellation()
     {
         var id = Guid.NewGuid();
-        var missing = new Stub((_, _) => Task.FromResult(Status(404)));
+        foreach(var payload in new[] { "{}", "not JSON", "{\"code\":\"AI_ROUTE_MISMATCH\"}" })
+            Assert.Equal(AiCallStatus.Unknown,(await Client(new Stub((_,_) => Task.FromResult(Status(404,payload)))).LookupAsync(id,default)).Status);
+        var missing = new Stub((_, _) => Task.FromResult(Status(404,"{\"code\":\"AI_REQUEST_NOT_FOUND\"}")));
         Assert.Equal(AiCallStatus.NotFound, (await Client(missing).LookupAsync(id, default)).Status);
         Assert.Equal($"/adapter/v2/requests/{id}", Assert.Single(missing.Requests).RequestUri!.AbsolutePath);
         Assert.Null(missing.Requests[0].Content);
