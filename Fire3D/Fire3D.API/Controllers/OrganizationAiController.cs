@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Fire3D.API.Authorization;
 using Fire3D.Application.Ai;
 using Fire3D.Application.Authentication;
@@ -24,7 +25,12 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     /// <remarks>policyActive=false means submit returns 503 AI_POLICY_UNAVAILABLE; canSubmit=false with an active policy means 409 AI_QUOTA_EXHAUSTED.</remarks>
     [HttpGet("api/ai/organization/limits")]
     [ProducesResponseType<AiLimitsView>(200)]
-    public async Task<IActionResult> Limits(CancellationToken ct) => Reply(await gates.OrganizationAsync("Limits", Actor, Family, Guid.Empty, new { }, null, ct));
+    public async Task<IActionResult> Limits(CancellationToken ct) => Reply(await gates.OrganizationAsync("Limits", Actor, Family, Guid.Empty,
+        new
+        {
+            answer = options.Value.AllowsContext("Answer"), scenarioDraft = options.Value.AllowsContext("ScenarioDraft"),
+            answerHistory = options.Value.AllowsHistory("Answer"), scenarioDraftHistory = options.Value.AllowsHistory("ScenarioDraft")
+        }, null, ct));
 
     /// <summary>Queues a scenario draft suggestion for a Building of the caller's organization. Idempotency-Key required; returns 202 with the request.</summary>
     /// <remarks>The request pins one revision with accepted geometry (revisionId, or the newest such revision) and sends its BIM facts:
@@ -34,6 +40,7 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     /// and input.infrastructureId names it. 422 FIRE_INFRASTRUCTURE_REVISION_MISMATCH (not a version of the pinned revision or Building),
     /// 422 FIRE_INFRASTRUCTURE_NOT_APPROVED. The draft of such a request holds no exit (Goal) or fixed Equipment: they are removed and the
     /// first limitations say so, followed by the PC06 fields (audience, workingHours, assumption) still to fill in.
+    /// Optional context must match this building, revision and infrastructure. History requires a matching saved context.
     /// A finished draft has status Succeeded, resultType ScenarioDraft and result.status NeedsUserEdit: it must be edited and saved in the editor.</remarks>
     [HttpPost("api/ai/organization/scenario-draft")]
     [ProducesResponseType<AiRequestView>(202)]
@@ -53,11 +60,15 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
         object input = request.InfrastructureId is { } infrastructure
             ? new { buildingId = request.BuildingId, revisionId = request.RevisionId, infrastructureId = infrastructure, prompt = request.Prompt, sources = request.Sources ?? [] }
             : new { buildingId = request.BuildingId, revisionId = request.RevisionId, prompt = request.Prompt, sources = request.Sources ?? [] };
-        return Submit("ScenarioDraft", input, issues, key, ct);
+        request.Context?.Validate(issues, request.BuildingId, request.RevisionId, request.InfrastructureId);
+        return Submit("ScenarioDraft", input, issues, key, ct, request.Context, request.History);
     }
 
     /// <summary>Queues a grounded answer over the caller's eligible sources. Idempotency-Key required; returns 202 with the request.</summary>
+    /// <remarks>Only send context or history if advertised for Answer in limits. Use one previous eligible Answer ID,
+    /// never its text. A changed pin returns 409 AI_CONTEXT_STALE. Missing or inaccessible references return 404.</remarks>
     [HttpPost("api/ai/organization/answer")]
+    [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<AiRequestView>(202)]
     [ProducesResponseType<ProblemDetails>(429)]
     [ProducesResponseType<ProblemDetails>(409)]
@@ -67,7 +78,8 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     {
         var issues = OrganizationAiInput.Text(request.Question, "$.question");
         issues.AddRange(OrganizationAiInput.Sources(request.Sources));
-        return Submit("Answer", new { question = request.Question, sources = request.Sources ?? [] }, issues, key, ct);
+        request.Context?.Validate(issues, null, null, null);
+        return Submit("Answer", new { question = request.Question, sources = request.Sources ?? [] }, issues, key, ct, request.Context, request.History);
     }
 
     /// <summary>The caller's organization AI requests, newest first, with the same fields as the detail.</summary>
@@ -84,11 +96,34 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     [HttpGet("api/ai/requests/{requestId:guid}")]
     [ProducesResponseType<AiRequestView>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<IActionResult> Get(Guid requestId, CancellationToken ct) => Reply(await gates.OrganizationAsync("Get", Actor, Family, requestId, new { }, null, ct));
+    [ProducesResponseType<ProblemDetails>(409)]
+    public async Task<IActionResult> Get(Guid requestId, CancellationToken ct) => Reply(await gates.OrganizationAsync("Get", Actor, Family, requestId,
+        new { history = options.Value.AllowsHistory("Answer") || options.Value.AllowsHistory("ScenarioDraft") }, null, ct));
 
-    private async Task<IActionResult> Submit(string operation, object request, List<ScenarioDraftValidationIssue> issues, string? key, CancellationToken ct)
+    private async Task<IActionResult> Submit(string operation, object request, List<ScenarioDraftValidationIssue> issues, string? key, CancellationToken ct,
+        OrganizationContext? context, OrganizationHistory? history)
     {
+        if (history is { IsValid: false })
+            issues.Add(new("FIELD_INVALID", "$.history", "Use version 1, at most one request ID and 1-500 tokens."));
+        var useHistory = history?.RequestIds is { Length: 1 };
+        if (useHistory && (context?.Changes != null || operation == "ScenarioDraft" && context == null))
+            issues.Add(new("FIELD_INVALID", "$.history", "Use a saved context matching the earlier answer."));
         if (issues.Count > 0) return Invalid(issues);
+        if (context is not null || useHistory)
+        {
+            if (!options.Value.AllowsContext(operation) || useHistory && !options.Value.AllowsHistory(operation))
+                return Problem(statusCode: 409, title: "Building context is unavailable.",
+                    extensions: new Dictionary<string, object?> { ["code"] = "AI_CONTEXT_UNAVAILABLE" });
+            var extended = JsonSerializer.SerializeToNode(request, JsonSerializerOptions.Web)!.AsObject();
+            if (useHistory) extended["history"] = JsonSerializer.SerializeToNode(history, JsonSerializerOptions.Web);
+            if (context != null) extended["context"] = JsonSerializer.SerializeToNode(context, JsonSerializerOptions.Web);
+            if (operation == "ScenarioDraft" && context != null)
+            {
+                if (context.RevisionId is Guid revision) extended["revisionId"] = revision;
+                if (context.InfrastructureId is Guid infrastructure) extended["infrastructureId"] = infrastructure;
+            }
+            request = extended;
+        }
         if (!options.Value.Configured)
             return Problem(statusCode: 503, title: "The AI service is not configured.", extensions: new Dictionary<string, object?> { ["code"] = "AI_PROVIDER_UNAVAILABLE" });
         var result = await gates.OrganizationAsync("Submit", Actor, Family, Guid.Empty, new { operation, request }, key, ct);

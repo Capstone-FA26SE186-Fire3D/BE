@@ -80,7 +80,9 @@ public sealed class OrganizationAiGates(Fire3DDbContext db) : IOrganizationAiGat
             "KNOWLEDGE_SOURCE_STATE_CONFLICT" => "The source is not in a state that allows this action.",
             "AI_REVISION_NOT_READY" => "The Building has no revision with accepted geometry for a scenario draft.",
             "AI_BLOCKED_DURING_ASSESSMENT" => "AI is not available while an Assessment attempt is open.",
-            "AI_CONTEXT_NOT_FOUND" => "The Learn post, Training or result is not available to you.",
+            "AI_CONTEXT_NOT_FOUND" => "The requested context is not available to you.",
+            "AI_CONTEXT_STALE" => "Reload the building and scenario before sending another question.",
+            "AI_CONTEXT_UNAVAILABLE" => "The selected context cannot be used. Review the selection.",
             "AI_DAILY_QUOTA_EXHAUSTED" => "Today's AI allowance is used up; it resets at the start of the next day.",
             "FIRE_INFRASTRUCTURE_REVISION_MISMATCH" => "Use a fire infrastructure version of the pinned revision of this Building (errors.infrastructureId).",
             "FIRE_INFRASTRUCTURE_NOT_APPROVED" => "Use a fire infrastructure version that passed thẩm định (Approved).",
@@ -126,6 +128,7 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
     private static bool ConfirmedBeforeGeneration(JsonObject? error, Guid id) =>
         error?["code"] is JsonValue code && code.TryGetValue<string>(out var value)
         && value is "AI_SOURCE_HASH_MISMATCH" or "AI_SOURCE_UNAVAILABLE" or "AI_REVISION_NOT_PINNED" or AiRefusal.SourcesPreparing
+            or "AI_CONTEXT_TOO_LARGE" or "AI_CONTEXT_UNAVAILABLE" or "AI_HISTORY_RESTATE"
         && NoConflictingEvidence(error, id);
 
     private async Task<AiCallResult> Send(HttpMethod method, string path, Guid id, JsonObject? body, bool lookup, int timeoutSeconds, CancellationToken ct)
@@ -232,11 +235,22 @@ public sealed class OrganizationAiWorker(IServiceScopeFactory scopes, IOptions<O
         var provider = scope.ServiceProvider.GetRequiredService<IAiProviderClient>();
         var o = options.Value;
         var claimed = await gates.WorkerAsync("Claim", worker, null, null, new { leaseSeconds = o.LeaseSeconds }, ct);
+        if (claimed.GetProperty("code").GetString() == "SKIPPED") return true;
         if (claimed.GetProperty("code").GetString() != "OK") return false;
         var claim = claimed.GetProperty("result");
         var id = claim.GetProperty("requestId").GetGuid();
         var lease = claim.GetProperty("leaseToken").GetGuid();
         var dispatch = claim.GetProperty("phase").GetString() == "Dispatch";
+        // A queued request can outlive a configuration change. Lookups still need to settle.
+        if (dispatch && claim.GetProperty("payload").TryGetProperty("supplement", out var supplement))
+        {
+            var operation = claim.GetProperty("operation").GetString()!;
+            if (!o.AllowsContext(operation) || supplement.TryGetProperty("history", out _) && !o.AllowsHistory(operation))
+            {
+                await gates.WorkerAsync("Reject", worker, id, lease, new { code = "AI_CONTEXT_UNAVAILABLE" }, ct);
+                return true;
+            }
+        }
         var call = dispatch ? await provider.DispatchAsync(claim, ct) : await provider.LookupAsync(id, ct);
         var (action, input) = call.Status switch
         {

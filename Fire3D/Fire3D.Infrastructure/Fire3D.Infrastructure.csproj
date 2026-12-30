@@ -198,4 +198,5 @@
   <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiChargeCosts.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiChargeCosts.sql" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiSubsidyRevenue.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiSubsidyRevenue.sql" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiBudget.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiBudget.sql" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Persistence/Sql/OrganizationAiContext.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.OrganizationAiContext.sql" /></ItemGroup>
 </Project>
