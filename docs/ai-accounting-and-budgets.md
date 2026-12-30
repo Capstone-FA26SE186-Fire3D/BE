@@ -55,3 +55,30 @@ Trên báo cáo, kiểm tra `heldVnd`, `spentVnd`, `pending`, `overdue` và `unr
 - BE tìm tổ chức từ buổi học hoặc kết quả thuộc học viên. Nếu quỹ đó cạn thì câu có ngữ cảnh bị chặn. Học viên có thể hỏi câu mới độc lập nếu quỹ chung và hạn mức cá nhân còn đủ.
 - Cấu hình thử đề xuất cho TraineeAnswer là `reserveUnits=8000`, `dailyUnits=8000` và đầu ra tối đa 4096. Khi chốt 2.500, còn 5.500 nên chưa đủ giữ thêm một câu. Mốc đổi ngày dùng Asia/Ho_Chi_Minh.
 - GET /api/ai/trainee/quota mặc định cho câu chung. Có thể truyền `kind=Training&trainingId=…`, `kind=Result&sessionId=…` hoặc `kind=Learn&postId=…&versionId=…`. Khi `blockedByBudget=true`, giữ số token cá nhân, hiển thị chưa đủ quỹ và vẫn cho đọc. `resetsAt` chỉ nói về hạn mức cá nhân. POST kiểm tra lại trong giao dịch và có thể trả 409 `AI_TRAINEE_BUDGET_EXHAUSTED`, 429 `AI_REQUEST_LIMIT` hoặc 503 `AI_POLICY_UNAVAILABLE`. Không tự gửi lại khi quỹ cạn.
+
+## Kiểm chứng cục bộ ngày 30/12/2026
+
+Nền BE `b362e2a`. PostgreSQL 17 riêng, đăng nhập hạn chế cho các hàm xử lý yêu cầu. Dùng bộ cung cấp AI và PayOS giả lập. Các nhóm dưới đây có ca trùng nhau. Không cộng hai lượt thành tổng số ca.
+
+| Lượt chạy | Kết quả | Phạm vi |
+|---|---|---|
+| Hồi quy trước khi siết kiểm tra cuối | 76/76 đạt | Chính sách, thanh toán, nạp thêm, phân bổ doanh thu, yêu cầu AI, học viên, báo cáo kỹ thuật |
+| Kiểm tra lại sau khi siết kiểm tra mã yêu cầu và model | 44/44 đạt | Hạn mức, hoàn token, đối soát, phân quyền, các ca thanh toán và kết nối AI liên quan |
+
+Có thể chạy lại trong thư mục Fire3D khi đã cấu hình kết nối PostgreSQL test theo hướng dẫn của repo. Luôn dùng database có thể bỏ sau thử nghiệm.
+
+```powershell
+$regression = 'Organization_ai_|OrganizationAiAdapterTests|Ai_policies|Trainee_daily_usage|Quota_policy_and_discount|BillingUpgradeTopUpTests|OrganizationAiConfigurationTests|Ai_HTTP_policies|Ai_pins_the_sources|ProviderAccountingTests|AiCharge|AiSubsidy|AiBudget|Ai_charge_|Ai_subsidy_|Ai_budget_|Trainee_ai_uses_daily_quota_|BillingAdminRouteTests|AiContractV2Tests'
+$focused = 'Ai_budget_|Ai_charge_|Admin_reads_organization_ai_|Top_up_grants_quota_|OrganizationAiAdapterTests|Client_roles_have_no_privileges_on_public_relations|ProviderAccountingTests|Ai_HTTP_policies|Trainee_ai_HTTP'
+foreach ($group in @($regression, $focused)) {
+    $filter = (($group.Split('|') | ForEach-Object { "FullyQualifiedName~$_" }) -join '|')
+    dotnet test Fire3D.AuthTests --filter $filter
+    if ($LASTEXITCODE -ne 0) { throw 'Test run failed' }
+}
+```
+
+- #270 kiểm tra tạo mới qua HTTP, dữ liệu cũ theo lượt, phát lại giao dịch, hạn mức theo ngày và thanh toán báo giá cũ.
+- #271 tái hiện trường hợp tra cứu nhận 404 sai cấu trúc. Sau sửa, BE giữ yêu cầu chờ đối soát. Kiểm tra cả báo cáo lặp, sai mã, sai model, thiếu số liệu, vượt mức giữ, miễn phí, yêu cầu hoàn trùng và kết quả đến sau quyết định đóng miễn phí.
+- #272 kiểm tra giới hạn ngày và tháng theo giờ Việt Nam, quỹ chung, quỹ thử, ngữ cảnh công trình chưa có doanh thu, phân bổ 60 triệu cho 6 tháng và điều chỉnh giảm. Một thử nghiệm phát 1.000 tác vụ với 10 học viên, tối đa 24 kết nối và mỗi khóa gửi hai lần. Khi chỉ đủ quỹ cho một câu, hai lần thành công trả về cùng một mã, database có một yêu cầu và giữ tổng cộng 8.000 VND theo giá giả lập.
+- Bộ test HTTP thanh toán rút gọn không có bảng AI. Hàm đọc token ở đó giả định chưa hoàn. Bộ kiểm tra hoàn dùng migration thật trong PostgreSQL. Các API quản trị quỹ mới được thử qua lớp gọi cơ sở dữ liệu. Chưa nghiệm thu trình duyệt hoặc thao tác Swagger với phiên quản trị thật.
+- Trước khi mở Live còn cần diễn tập nâng cấp trên bản sao dữ liệu đang vận hành, kiểm tra chuyển ngày khi còn khoản chờ, nhiều tổ chức thật, giá vốn và số lần gọi khớp cổng AI. Không có MCP hoặc hội thoại nhiều lượt trong phạm vi này.

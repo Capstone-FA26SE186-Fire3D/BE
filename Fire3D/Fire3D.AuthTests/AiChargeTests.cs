@@ -10,18 +10,18 @@ public sealed partial class AuthIntegrationTests
 {
     private sealed record ChargeFixture(OrganizationAiGates Gates, string Runtime, AiTenant Tenant, Guid Admin, Guid Source);
 
-    private async Task WithChargeFixture(Func<ChargeFixture, Task> test)
+    private async Task WithChargeFixture(Func<ChargeFixture, Task> test, int reserve = 100)
     {
         var admin = await AdminFamily();
         var tenant = await SeedAiTenant();
-        await SeedAiGrant(tenant.Org, 100);
+        await SeedAiGrant(tenant.Org, reserve);
         await WithAiRuntime(async runtime =>
         {
             await using var db = BuildingContext(runtime);
             var gates = new OrganizationAiGates(db);
             var source = await ApprovedSource(gates, admin);
             var policy = await gates.AdminAsync("CreatePolicy", adminId, admin, Guid.Empty,
-                new CreateAiPolicyRequest("Answer", "tokens", 100, 1000, 5), "charge-policy", null, default);
+                new CreateAiPolicyRequest("Answer", "tokens", reserve, 1000, 5), "charge-policy", null, default);
             Assert.True(policy.IsSuccess, policy.Error?.Code);
             await test(new(gates, runtime, tenant, admin, source));
         });
@@ -77,6 +77,8 @@ public sealed partial class AuthIntegrationTests
         Assert.Equal(10 * calls, admin.GetProperty("technicalUsage").GetProperty("outputTokens").GetInt32());
         var customer = (await f.Gates.OrganizationAsync("Get", f.Tenant.User, f.Tenant.Family, id, new { }, null, default)).Value;
         Assert.False(customer.TryGetProperty("technicalUsage", out _));
+        Assert.False(customer.TryGetProperty("accounting", out _));
+        Assert.Equal(calls, admin.GetProperty("accounting").GetProperty("calls").GetArrayLength());
         Assert.Equal(consumed, customer.GetProperty("consumedUnits").GetInt32());
         Assert.Equal(0L, await AllocationUnits(id, "Reserved"));
         Assert.Equal((long)consumed, await AllocationUnits(id, "Settled", "consumed_units"));
@@ -84,6 +86,34 @@ public sealed partial class AuthIntegrationTests
         // 15 uncached + 5 cached at 0.2 + 10 output. Cached inputs are already in the 20 input tokens.
         Assert.Equal(26m * calls, await ScalarAsync($"SELECT actual_vnd FROM ai_charge_holds WHERE request_id='{id}'"));
     }
+
+    [PostgresFact]
+    public Task Ai_charge_5000_reserve_counts_context_once_and_returns_1600() =>
+        WithChargeFixture(async f =>
+        {
+            var terms = BudgetTerms() with { MaxOutput = 1000 };
+            var budget = await f.Gates.AdminAsync("SetBudget", adminId, f.Admin, Guid.Empty, terms, "configure", null, default);
+            Assert.True(budget.IsSuccess, budget.Error?.Code);
+            var submitted = await f.Gates.OrganizationAsync("Submit", f.Tenant.User, f.Tenant.Family,
+                Guid.Empty, AnswerInput(f.Source), "5000", default);
+            Assert.True(submitted.IsSuccess, submitted.Error?.Code);
+            var id = submitted.Value.GetProperty("requestId").GetGuid();
+            Assert.Equal(5000L, await AllocationUnits(id, "Reserved"));
+            var response = ChargeResponse(id, f.Source, "Answered");
+            var usage = response["usage"]!;
+            usage["provider_units"] = 3400;
+            usage["input_tokens"] = 3000;
+            usage["output_tokens"] = 400;
+            var call = usage["calls"]![0]!;
+            call["input_tokens"] = 3000;
+            call["output_tokens"] = 400;
+            call["history_tokens"] = 1000;
+            call["tool_tokens"] = 500;
+            var fake = new FakeFastApi { Respond = (_, _) => FakeFastApi.Json(response) };
+            Assert.True(await AiWorker(f.Runtime, fake).RunOnceAsync(default));
+            Assert.Equal(3400L, await AllocationUnits(id, "Settled", "consumed_units"));
+            Assert.Equal(1600L, await ChargeBalance(f));
+        }, reserve: 5000);
 
     [PostgresFact]
     public Task Ai_charge_settles_once_and_verified_refund_restores_the_original_grant_once() =>
@@ -148,11 +178,13 @@ public sealed partial class AuthIntegrationTests
     public Task Ai_charge_requires_verified_usage_and_never_settles_after_free_closure() =>
         WithChargeFixture(async f =>
         {
-            foreach (var key in new[] { "missing", "inconsistent", "over-reserve" })
+            foreach (var key in new[] { "missing", "inconsistent", "over-reserve", "wrong-id", "wrong-model" })
             {
                 var id = await RunCharge(f, key, change: response =>
                 {
                     if (key == "missing") response.Remove("usage");
+                    else if (key == "wrong-id") response["request_id"] = Guid.NewGuid().ToString();
+                    else if (key == "wrong-model") response["usage"]!["model_version"] = "unexpected";
                     else if (key == "inconsistent") response["usage"]!["provider_units"] = 31;
                     else
                     {
@@ -164,6 +196,7 @@ public sealed partial class AuthIntegrationTests
                 Assert.Equal("NeedsReconcile", await ScalarAsync($"SELECT status::text FROM ai_requests WHERE id='{id}'"));
                 Assert.Equal(100L, await AllocationUnits(id, "Reserved"));
                 Assert.Equal(0L, await ChargeBalance(f));
+                Assert.Equal(1L, await ScalarAsync($"SELECT count(*) FROM ai_charge_holds WHERE request_id='{id}' AND actual_vnd IS NULL AND report IS NULL"));
                 var input = new { reason = "No verifiable usage after provider lookup" };
                 Assert.False((await f.Gates.AdminAsync("CloseFree", adminId, f.Admin, id, input, "early-" + key, null, default)).IsSuccess);
                 await ExecuteAsync($"UPDATE ai_charge_holds SET pending_since=now()-interval '25 hours' WHERE request_id='{id}'");
