@@ -26,7 +26,9 @@ public sealed class OrganizationAiGates(Fire3DDbContext db) : IOrganizationAiGat
     public Task<AuthResult<JsonElement>> TraineeAsync(string action, Guid actor, Guid family, Guid resource, object input, string? key, CancellationToken ct) =>
         Result(Run("SELECT ai_trainee_gate(@action,@actor,@family,@resource,@input,@key)::text", ct, ("action", action), ("actor", actor), ("family", family), ("resource", resource), ("input", input), ("key", key)));
     public Task<AuthResult<JsonElement>> AdminAsync(string action, Guid actor, Guid family, Guid resource, object input, string? key, long? expected, CancellationToken ct) =>
-        Result(Run("SELECT ai_admin_gate(@action,@actor,@family,@resource,@input,@key,@expected)::text", ct, ("action", action), ("actor", actor), ("family", family), ("resource", resource), ("input", input), ("key", key), ("expected", expected)));
+        Result(Run(action is "Refund" or "CloseFree"
+            ? "SELECT ai_charge_decide(@action,@actor,@family,@resource,@input,@key)::text"
+            : "SELECT ai_admin_gate(@action,@actor,@family,@resource,@input,@key,@expected)::text", ct, ("action", action), ("actor", actor), ("family", family), ("resource", resource), ("input", input), ("key", key), ("expected", expected)));
     public Task<JsonElement> WorkerAsync(string action, string worker, Guid? request, Guid? lease, object input, CancellationToken ct) =>
         Run("SELECT ai_worker_gate(@action,@worker,@request,@lease,@input)::text", ct, ("action", action), ("worker", worker), ("request", request), ("lease", lease), ("input", input));
 
