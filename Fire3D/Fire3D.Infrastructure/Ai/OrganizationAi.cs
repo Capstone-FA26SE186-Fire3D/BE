@@ -28,6 +28,7 @@ public sealed class OrganizationAiGates(Fire3DDbContext db) : IOrganizationAiGat
     public Task<AuthResult<JsonElement>> AdminAsync(string action, Guid actor, Guid family, Guid resource, object input, string? key, long? expected, CancellationToken ct) =>
         Result(Run(action is "Refund" or "CloseFree"
             ? "SELECT ai_charge_decide(@action,@actor,@family,@resource,@input,@key)::text"
+            : action is "SetBudget" or "ReadBudget" ? "SELECT ai_budget_admin(@action,@actor,@family,@input,@key)::text"
             : action == "VerifyRevenue" ? "SELECT ai_revenue_gate(@actor,@family,@resource,@input,@key)::text"
             : "SELECT ai_admin_gate(@action,@actor,@family,@resource,@input,@key,@expected)::text", ct, ("action", action), ("actor", actor), ("family", family), ("resource", resource), ("input", input), ("key", key), ("expected", expected)));
     public Task<JsonElement> WorkerAsync(string action, string worker, Guid? request, Guid? lease, object input, CancellationToken ct) =>
@@ -59,6 +60,11 @@ public sealed class OrganizationAiGates(Fire3DDbContext db) : IOrganizationAiGat
         if (code == "OK") return AuthResult<JsonElement>.Ok(value.GetProperty("result").Clone());
         var message = code switch
         {
+            "AI_TRAINEE_BUDGET_EXHAUSTED" => "AI funding for this question is unavailable. Reading is still available.",
+            "AI_REQUEST_LIMIT" => "Too many AI requests. Wait for earlier requests to complete.",
+            "AI_BUDGET_CHANGED" => "Reload the latest budget before editing.",
+            "AI_BUDGET_INVALID" => "Check the verified provider, prices and budget limits.",
+            "AI_DECISION_NOT_ALLOWED" => "Check the request status, reconciliation age and prior decisions.",
             "AI_POLICY_UNAVAILABLE" => "No AI policy is active for this operation.",
             "AI_QUOTA_EXHAUSTED" => "Not enough AI quota for this request; buy a top-up or wait for the next period.",
             "AI_SOURCE_NOT_ALLOWED" => "Use only sources listed by GET /api/ai/organization/sources.",

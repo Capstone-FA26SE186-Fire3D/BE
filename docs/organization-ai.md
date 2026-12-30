@@ -1,5 +1,7 @@
 # AI requests, quota accounting and the AI adapter contract
 
+For the opt-in per-call accounting contract, rollout and budget controls see [AI budgets](ai-accounting-and-budgets.md). The base provider contract below applies to requests without a pinned budget.
+
 Organization users ask the external FastAPI adapter for a scenario draft or a grounded answer; Trainees ask grounded questions
 about Learn, a Training they may play or their own result. The backend owns tenant and Trainee checks, source and BIM pinning,
 quota reservation and settlement; the adapter only produces a proposal. Migrations: `20261011140000_AddOrganizationAi`,
@@ -263,7 +265,7 @@ NeedsReconcile ──admin reconcile──> lookup GET /v2/requests/{id}
 ## FastAPI adapter contract v2
 
 Routes: `POST {BaseUrl}/v2/organization/answer`, `POST {BaseUrl}/v2/organization/scenario-draft`, `POST {BaseUrl}/v2/trainee/answer`,
-`GET {BaseUrl}/v2/requests/{request_id}` (same response body; unknown id → 404). Headers: `X-Request-Id`, `Authorization: Bearer
+`GET {BaseUrl}/v2/requests/{request_id}` (same response body; unknown id → 404 with code `AI_REQUEST_NOT_FOUND`, any other lookup 404 stays unresolved). Headers: `X-Request-Id`, `Authorization: Bearer
 <ApiKey>` when configured. Request body (built by the gate at claim time):
 
 ```json

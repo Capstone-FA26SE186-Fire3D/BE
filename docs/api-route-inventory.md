@@ -15,6 +15,10 @@
 | GET | /api/admin/ai/policies | Bearer | None | 200, 400 |
 | POST | /api/admin/ai/policies | Bearer | Idempotency-Key | 201, 409, 422 |
 | POST | /api/admin/ai/policies/{id}/end | Bearer | Idempotency-Key | 200, 404, 409, 422 |
+| GET | /api/admin/ai/budget | Bearer | None | 200, 400, 403 |
+| PUT | /api/admin/ai/budget | Bearer | Idempotency-Key | 200, 400, 403, 409, 422 |
+| POST | /api/admin/ai/requests/{requestId}/refund | Bearer | Idempotency-Key | 200, 400, 403, 404, 409 |
+| POST | /api/admin/ai/requests/{requestId}/close-free | Bearer | Idempotency-Key | 200, 400, 403, 404, 409 |
 | GET | /api/admin/ai/requests | Bearer | None | 200, 400 |
 | GET | /api/admin/ai/requests/{requestId} | Bearer | None | 200, 404 |
 | POST | /api/admin/ai/requests/{requestId}/reconcile | Bearer | Idempotency-Key | 202, 409 |
@@ -111,14 +115,14 @@
 | GET | /api/admin/support/tickets/{id} | Bearer | None | 200, 400, 401, 403, 404, 409, 412, 428 |
 | PATCH | /api/admin/support/tickets/{id} | Bearer | If-Match | 200, 400, 401, 403, 404, 409, 412, 428 |
 | POST | /api/admin/support/tickets/{id}/messages | Bearer | Idempotency-Key | 201, 400, 401, 403, 404, 409, 412, 428 |
-| POST | /api/ai/organization/answer | Bearer | Idempotency-Key | 202, 409, 422, 503 |
+| POST | /api/ai/organization/answer | Bearer | Idempotency-Key | 202, 409, 422, 429, 503 |
 | GET | /api/ai/organization/limits | Bearer | None | 200 |
-| POST | /api/ai/organization/scenario-draft | Bearer | Idempotency-Key | 202, 404, 409, 422, 503 |
+| POST | /api/ai/organization/scenario-draft | Bearer | Idempotency-Key | 202, 404, 409, 422, 429, 503 |
 | GET | /api/ai/organization/sources | Bearer | None | 200 |
 | GET | /api/ai/requests | Bearer | None | 200, 400 |
 | GET | /api/ai/requests/{requestId} | Bearer | None | 200, 404 |
-| POST | /api/ai/trainee/answer | Bearer | Idempotency-Key | 202, 404, 409, 422, 503 |
-| GET | /api/ai/trainee/quota | Bearer | None | 200 |
+| POST | /api/ai/trainee/answer | Bearer | Idempotency-Key | 202, 404, 409, 422, 429, 503 |
+| GET | /api/ai/trainee/quota | Bearer | None | 200, 400, 404 |
 | GET | /api/ai/trainee/requests | Bearer | None | 200, 400 |
 | GET | /api/ai/trainee/requests/{requestId} | Bearer | None | 200, 404 |
 | POST | /api/auth/change-password | Bearer | None | 204, 400, 401 |

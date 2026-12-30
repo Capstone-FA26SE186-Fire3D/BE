@@ -45,7 +45,7 @@ public sealed record AiRequestInputView(string Text, string InputHash, Guid? Bui
 public sealed record AiRequestView(Guid RequestId, string Audience, string Operation, string Status, string? ResultType, string QuotaUnit,
     int ReservedUnits, int? ConsumedUnits, AiRequestInputView Input, IReadOnlyList<AiPinnedSourceView> Sources, AiRequestResultView? Result,
     IReadOnlyList<AiCitationView> Citations, string? FailureCode, bool? ResultWithheld, DateTime CreatedAt, DateTime? CompletedAt, long Revision,
-    int? RetryAfterSeconds = null);
+    int? RetryAfterSeconds = null, int RefundedUnits = 0);
 public sealed record AiRequestPage(IReadOnlyList<AiRequestView> Items, int Total, int Page, int PageSize);
 public sealed record AiAllocationView(Guid GrantId, int ReservedUnits, int? ConsumedUnits, string Status);
 /// <summary>Admin detail: the tenant view plus owner, policy, attempts, allocations and the withheld provider payload.</summary>
@@ -53,7 +53,8 @@ public sealed record AdminAiRequestView(Guid RequestId, string Audience, string 
     int ReservedUnits, int? ConsumedUnits, AiRequestInputView Input, IReadOnlyList<AiPinnedSourceView> Sources, AiRequestResultView? Result,
     IReadOnlyList<AiCitationView> Citations, string? FailureCode, DateTime CreatedAt, DateTime? CompletedAt, long Revision,
     Guid? OrganizationId, Guid ActorUserId, Guid PolicyId, int Attempts, string? ModelVersion, JsonElement? TechnicalUsage,
-    DateTime? ReconcileRequestedAt, JsonElement? ProviderResult, DateTime UpdatedAt, IReadOnlyList<AiAllocationView>? Allocations, int? RetryAfterSeconds = null);
+    DateTime? ReconcileRequestedAt, JsonElement? ProviderResult, DateTime UpdatedAt, IReadOnlyList<AiAllocationView>? Allocations, int? RetryAfterSeconds = null,
+    int RefundedUnits = 0, JsonElement? Accounting = null);
 public sealed record AdminAiRequestPage(IReadOnlyList<AdminAiRequestView> Items, int Total, int Page, int PageSize);
 /// <summary>Cancelled (end only): the policy had not started and was removed instead of ended.</summary>
 public sealed record AiPolicyView(Guid Id, string Operation, string QuotaUnit, int ReserveUnits, int MaxInputChars, int MaxSources, int? DailyUnits,
@@ -65,7 +66,7 @@ public sealed record AiOperationLimitView(string Operation, bool PolicyActive, s
 public sealed record AiLimitsView(IReadOnlyList<AiOperationLimitView> Items);
 /// <summary>Today's Trainee allowance (Asia/Ho_Chi_Minh day): used + reserved never exceed dailyUnits; resetsAt is the next day start.</summary>
 public sealed record TraineeAiQuotaView(bool PolicyActive, string? QuotaUnit, int? DailyUnits, long UsedUnits, long ReservedUnits, long RemainingUnits,
-    int? EstimatedReserve, int? MaxInputChars, DateTime ResetsAt, bool BlockedByAssessment, bool CanSubmit);
+    int? EstimatedReserve, int? MaxInputChars, DateTime ResetsAt, bool BlockedByAssessment, bool CanSubmit, bool BlockedByBudget = false);
 
 /// <summary>
 /// Organization AI through an external FastAPI adapter. Disabled by default; without a configured adapter submit returns
@@ -267,7 +268,8 @@ public static partial class OrganizationAiInput
             ["bimAnchors"] = anchors,
             ["usage"] = new JsonObject { ["units"] = Units("provider_units"), ["inputTokens"] = Units("input_tokens"), ["outputTokens"] = Units("output_tokens") },
             ["modelVersion"] = PlainOrNull(usage?["model_version"]),
-            ["accounting"] = usage?["accounting_version"] is JsonValue ver && ver.TryGetValue<int>(out var reportVersion) && reportVersion == 1
+            ["accounting"] = Str(body["request_id"]) == requestId.ToString() &&
+                usage?["accounting_version"] is JsonValue ver && ver.TryGetValue<int>(out var reportVersion) && reportVersion == 1
                 ? JsonSerializer.SerializeToNode(ProviderAccounting.Parse(usage["calls"]), JsonSerializerOptions.Web) : null,
             ["raw"] = violation is null ? null : body.DeepClone()
         }, violation);
