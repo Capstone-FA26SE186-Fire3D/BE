@@ -37,6 +37,7 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     /// A finished draft has status Succeeded, resultType ScenarioDraft and result.status NeedsUserEdit: it must be edited and saved in the editor.</remarks>
     [HttpPost("api/ai/organization/scenario-draft")]
     [ProducesResponseType<AiRequestView>(202)]
+    [ProducesResponseType<ProblemDetails>(429)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
     [ProducesResponseType<ProblemDetails>(422)]
@@ -58,6 +59,7 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     /// <summary>Queues a grounded answer over the caller's eligible sources. Idempotency-Key required; returns 202 with the request.</summary>
     [HttpPost("api/ai/organization/answer")]
     [ProducesResponseType<AiRequestView>(202)]
+    [ProducesResponseType<ProblemDetails>(429)]
     [ProducesResponseType<ProblemDetails>(409)]
     [ProducesResponseType<ProblemDetails>(422)]
     [ProducesResponseType<ProblemDetails>(503)]
@@ -101,9 +103,27 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
 public sealed class TraineeAiController(IOrganizationAiGates gates, IOptions<OrganizationAiOptions> options) : ContentControllerBase
 {
     /// <summary>Today's allowance (Asia/Ho_Chi_Minh day), what one question reserves, and whether an open Assessment attempt blocks AI.</summary>
+    /// <remarks>Optional context identifies the funding pool. blockedByBudget is independent of remainingUnits and resetsAt.</remarks>
     [HttpGet("api/ai/trainee/quota")]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<TraineeAiQuotaView>(200)]
-    public async Task<IActionResult> Quota(CancellationToken ct) => Reply(await gates.TraineeAsync("Quota", Actor, Family, Guid.Empty, new { }, null, ct));
+    public async Task<IActionResult> Quota(CancellationToken ct, [FromQuery] string? kind = null,
+        [FromQuery] Guid? postId = null, [FromQuery] Guid? versionId = null,
+        [FromQuery] Guid? trainingId = null, [FromQuery] Guid? sessionId = null)
+    {
+        var valid = kind switch
+        {
+            null => postId is null && versionId is null && trainingId is null && sessionId is null,
+            "Learn" => postId.HasValue && versionId.HasValue && trainingId is null && sessionId is null,
+            "Training" => trainingId.HasValue && sessionId is null && postId is null && versionId is null,
+            "Result" => sessionId.HasValue && trainingId is null && postId is null && versionId is null,
+            _ => false
+        };
+        if (!valid) return BadRequest(new { code = "VALIDATION_ERROR" });
+        var context = kind is null ? null : new TraineeAiContext(kind,postId,versionId,trainingId,sessionId);
+        return Reply(await gates.TraineeAsync("Quota", Actor, Family, Guid.Empty, new { context }, null, ct));
+    }
 
     /// <summary>Queues a grounded answer for the Trainee. Idempotency-Key required; returns 202 with the request.</summary>
     /// <remarks>context.kind Learn needs postId and versionId of the current published version; Training needs a trainingId the Trainee may play
@@ -113,6 +133,7 @@ public sealed class TraineeAiController(IOrganizationAiGates gates, IOptions<Org
     /// up: 409 AI_DAILY_QUOTA_EXHAUSTED; a retry with the same key never reserves twice. Training sends criterion labels/descriptions/metrics only; the grading (thresholds, weights, pass mark), drafts and private IFC never reach the AI.</remarks>
     [HttpPost("api/ai/trainee/answer")]
     [ProducesResponseType<AiRequestView>(202)]
+    [ProducesResponseType<ProblemDetails>(429)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
     [ProducesResponseType<ProblemDetails>(422)]
@@ -190,7 +211,8 @@ public sealed class AdminAiController(IOrganizationAiGates gates, Fire3D.Applica
         Paging(page, pageSize) ?? Reply(await gates.AdminAsync("ListPolicies", Actor, Family, Guid.Empty, new { operation, page, pageSize }, null, null, ct));
 
     /// <summary>Creates an immutable reservation policy for one operation; periods of one operation may not overlap. Idempotency-Key required.</summary>
-    /// <remarks>TraineeAnswer also needs dailyUnits (1-100000000, at least reserveUnits): the units one Trainee may use per Vietnam calendar day.</remarks>
+    /// <remarks>New policies require quotaUnit "tokens". Other units return 422 AI_QUOTA_UNIT_UNSUPPORTED.
+    /// TraineeAnswer also needs dailyUnits (1-100000000, at least reserveUnits): the units one Trainee may use per Vietnam calendar day.</remarks>
     [HttpPost("api/admin/ai/policies")]
     [ProducesResponseType<AiPolicyView>(201)]
     [ProducesResponseType<ProblemDetails>(409)]
@@ -202,13 +224,18 @@ public sealed class AdminAiController(IOrganizationAiGates gates, Fire3D.Applica
         if (request.Operation == "TraineeAnswer" && (request.DailyUnits is not (>= 1 and <= 100_000_000) || request.DailyUnits < request.ReserveUnits))
             issues.Add(new("VALUE_OUT_OF_RANGE", "$.dailyUnits", "1-100000000 and at least reserveUnits."));
         if (request.Operation != "TraineeAnswer" && request.DailyUnits is not null) issues.Add(new("FIELD_INVALID", "$.dailyUnits", "Only TraineeAnswer has a daily allowance."));
-        if (!OrganizationAiInput.SupportedQuotaUnit(request.QuotaUnit)) issues.Add(new("AI_QUOTA_UNIT_UNSUPPORTED", "$.quotaUnit", "tokens or requests: the only units the AI service settles."));
         if (request.ReserveUnits is < 1 or > 100_000_000) issues.Add(new("VALUE_OUT_OF_RANGE", "$.reserveUnits", "1-100000000."));
         if (request.MaxInputChars is < 1 or > 20_000) issues.Add(new("VALUE_OUT_OF_RANGE", "$.maxInputChars", "1-20000."));
         if (request.MaxSources is < 1 or > 100) issues.Add(new("VALUE_OUT_OF_RANGE", "$.maxSources", "1-100."));
         if (request.EffectiveUntil <= (request.EffectiveFrom ?? DateTimeOffset.UtcNow)) issues.Add(new("VALUE_OUT_OF_RANGE", "$.effectiveUntil", "Must be after effectiveFrom."));
-        if (issues.Count > 0) return Invalid(issues);
+        // The gate checks historical receipts before enforcing tokens, even if the old period has expired.
+        if (issues.Count > 0 && AiPolicyCreation.SupportsUnit(request.QuotaUnit)) return Invalid(issues);
         var result = await gates.AdminAsync("CreatePolicy", Actor, Family, Guid.Empty, request, key, null, ct);
+        if (result.Error?.Code == AiPolicyCreation.UnsupportedUnit)
+        {
+            issues.Add(new(AiPolicyCreation.UnsupportedUnit, "$.quotaUnit", AiPolicyCreation.UnitMessage));
+            return Invalid(issues, AiPolicyCreation.UnsupportedUnit);
+        }
         return result.IsSuccess ? Created("/api/admin/ai/policies", result.Value) : Problem(result.Error!);
     }
 

@@ -69,6 +69,7 @@
     <EmbeddedResource Include="Persistence/Sql/DropLegacyV7Functions.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.DropLegacyV7Functions.sql" />
     <EmbeddedResource Include="Persistence/Sql/AddLearnMediaImages.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AddLearnMediaImages.sql" />
     <EmbeddedResource Include="Persistence/Sql/AiPolicyEndAndUnits.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiPolicyEndAndUnits.sql" />
+    <EmbeddedResource Include="Persistence/Sql/AiTokenPolicyCreation.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiTokenPolicyCreation.sql" />
     <EmbeddedResource Include="Persistence/Sql/AiSourceRanking.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiSourceRanking.sql" />
     <EmbeddedResource Include="Persistence/Sql/KnowledgeSourceFiles.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.KnowledgeSourceFiles.sql" />
     <EmbeddedResource Include="Persistence/Sql/DropDeadFunctions.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.DropDeadFunctions.sql" />
@@ -192,4 +193,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Persistence/Sql/Categories/*.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.Categories.%(Filename).sql" />
   </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiChargeAccounting.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiChargeAccounting.sql" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiChargeDecisions.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiChargeDecisions.sql" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiChargeCosts.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiChargeCosts.sql" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiSubsidyRevenue.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiSubsidyRevenue.sql" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiBudget.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiBudget.sql" /></ItemGroup>
 </Project>

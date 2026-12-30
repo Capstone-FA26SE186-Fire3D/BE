@@ -181,7 +181,16 @@ public sealed class OrganizationAiConfigurationTests
     }
 
     [Fact]
-    public void Sql_lists_the_same_quota_units_as_the_api()
+    public void New_policies_require_tokens_but_legacy_units_still_settle()
+    {
+        Assert.True(AiPolicyCreation.SupportsUnit("tokens"));
+        Assert.True(OrganizationAiInput.SupportedQuotaUnit("requests"));
+        foreach (var unit in new[] { null, "requests", "credit", "Tokens", "tokens " })
+            Assert.False(AiPolicyCreation.SupportsUnit(unit));
+    }
+
+    [Fact]
+    public void Historical_sql_units_still_supported_for_settlement()
     {
         using var stream = typeof(OrganizationAiGates).Assembly.GetManifestResourceStream("Fire3D.Infrastructure.Persistence.Sql.AiPolicyEndAndUnits.sql")!;
         var sql = new StreamReader(stream).ReadToEnd();

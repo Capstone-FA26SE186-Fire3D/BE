@@ -71,7 +71,7 @@ public sealed partial class BillingService
              COALESCE(sum(g.quota_units) FILTER(WHERE g.starts_at>{asOf}),0)::bigint AS "Scheduled"
             FROM billing_ai_quota_grants g
             CROSS JOIN LATERAL (SELECT COALESCE(sum(a.reserved_units) FILTER(WHERE a.status='Reserved'),0) reserved,
-              COALESCE(sum(a.consumed_units) FILTER(WHERE a.status='Settled'),0) consumed FROM billing_ai_quota_allocations a WHERE a.grant_id=g.id) u
+              COALESCE(sum(ai_net_consumed(a.request_id,a.consumed_units)) FILTER(WHERE a.status='Settled'),0) consumed FROM billing_ai_quota_allocations a WHERE a.grant_id=g.id) u
             WHERE g.organization_id={org}
             GROUP BY g.quota_unit ORDER BY g.quota_unit
             """).ToListAsync(ct);
@@ -92,7 +92,7 @@ public sealed partial class BillingService
              g.payment_transaction_id AS "PaymentTransactionId",g.policy_version_id AS "PolicyVersionId",g.created_at AS "CreatedAt"
             FROM billing_ai_quota_grants g LEFT JOIN service_entitlements e ON e.id=g.entitlement_id
             CROSS JOIN LATERAL (SELECT COALESCE(sum(a.reserved_units) FILTER(WHERE a.status='Reserved'),0)::bigint reserved,
-              COALESCE(sum(a.consumed_units) FILTER(WHERE a.status='Settled'),0)::bigint consumed FROM billing_ai_quota_allocations a WHERE a.grant_id=g.id) u
+              COALESCE(sum(ai_net_consumed(a.request_id,a.consumed_units)) FILTER(WHERE a.status='Settled'),0)::bigint consumed FROM billing_ai_quota_allocations a WHERE a.grant_id=g.id) u
             WHERE g.organization_id={org} ORDER BY g.starts_at DESC,g.id OFFSET {skip} LIMIT {pageSize}
             """).ToListAsync(ct);
         return new(rows.Select(x=>new AiQuotaGrantView(x.Id,x.SourceKind,x.QuotaUnit,x.QuotaUnits,x.StartsAt,x.EndsAt,

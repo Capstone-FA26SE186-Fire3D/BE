@@ -41,7 +41,7 @@ public sealed partial class AuthIntegrationTests
     private async Task WithAiRuntime(Func<string, Task> action)
     {
         var login = "ai_runtime_" + Guid.NewGuid().ToString("N");
-        await ExecuteAsync($"CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{RuntimeTestPassword}';GRANT USAGE ON SCHEMA public TO {login};GRANT EXECUTE ON FUNCTION ai_org_gate(text,uuid,uuid,uuid,jsonb,text),ai_trainee_gate(text,uuid,uuid,uuid,jsonb,text),ai_worker_gate(text,text,uuid,uuid,jsonb),ai_admin_gate(text,uuid,uuid,uuid,jsonb,text,bigint) TO {login}");
+        await ExecuteAsync($"CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{RuntimeTestPassword}';GRANT USAGE ON SCHEMA public TO {login};GRANT EXECUTE ON FUNCTION ai_org_gate(text,uuid,uuid,uuid,jsonb,text),ai_trainee_gate(text,uuid,uuid,uuid,jsonb,text),ai_worker_gate(text,text,uuid,uuid,jsonb),ai_admin_gate(text,uuid,uuid,uuid,jsonb,text,bigint),ai_charge_decide(text,uuid,uuid,uuid,jsonb,text),ai_budget_admin(text,uuid,uuid,jsonb,text) TO {login}");
         try { await action(new NpgsqlConnectionStringBuilder(testConnection) { Username = login, Pooling = false }.ConnectionString); }
         finally { await ExecuteAsync($"DROP OWNED BY {login};DROP ROLE {login}"); }
     }
@@ -216,7 +216,7 @@ public sealed partial class AuthIntegrationTests
                 // The provider commits the work, then the connection drops before the response arrives.
                 if (request.Method == HttpMethod.Post) { committed.Add(body!["request_id"]!.ToString()); throw new HttpRequestException(HttpRequestError.ResponseEnded, "dropped"); }
                 var requested = request.RequestUri!.Segments[^1];
-                return committed.Contains(requested) ? FakeFastApi.Json(FakeFastApi.Answer(requested, source, 40)) : new(HttpStatusCode.NotFound);
+                return committed.Contains(requested) ? FakeFastApi.Json(FakeFastApi.Answer(requested, source, 40)) : new(HttpStatusCode.NotFound) { Content=JsonContent.Create(new { code="AI_REQUEST_NOT_FOUND" }) };
             };
             var worker = AiWorker(runtime, fake);
             Assert.True(await worker.RunOnceAsync(default));

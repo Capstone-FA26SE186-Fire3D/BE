@@ -6,7 +6,7 @@ Sinh tự động bằng `python tools/live-sql-functions.py Fire3D <out.tsv>` (
 
 | Hàm | File | Migration |
 |---|---|---|
-| `ai_admin_gate` | `Persistence/Sql/AiPolicyEndAndUnits.sql` | `20261027090000_AddAiPolicyEndAndUnits` |
+| `ai_admin_gate` | `Persistence/Sql/AiTokenPolicyCreation.sql` | `20261230100000_AddAiTokenPolicyCreation` |
 | `ai_org_gate` | `Persistence/Sql/AiDraftInfrastructure.sql` | `20261125090000_AiDraftInfrastructure` |
 | `ai_org_request_list_gate` | `Persistence/Sql/OrganizationAiRequestList.sql` | `20261012180000_AddOrganizationAiRequestList` |
 | `ai_trainee_gate` | `Persistence/Sql/CloseStaleSessions.sql` | `20261118090000_CloseStaleSessions` |

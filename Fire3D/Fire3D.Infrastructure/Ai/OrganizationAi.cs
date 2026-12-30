@@ -26,7 +26,11 @@ public sealed class OrganizationAiGates(Fire3DDbContext db) : IOrganizationAiGat
     public Task<AuthResult<JsonElement>> TraineeAsync(string action, Guid actor, Guid family, Guid resource, object input, string? key, CancellationToken ct) =>
         Result(Run("SELECT ai_trainee_gate(@action,@actor,@family,@resource,@input,@key)::text", ct, ("action", action), ("actor", actor), ("family", family), ("resource", resource), ("input", input), ("key", key)));
     public Task<AuthResult<JsonElement>> AdminAsync(string action, Guid actor, Guid family, Guid resource, object input, string? key, long? expected, CancellationToken ct) =>
-        Result(Run("SELECT ai_admin_gate(@action,@actor,@family,@resource,@input,@key,@expected)::text", ct, ("action", action), ("actor", actor), ("family", family), ("resource", resource), ("input", input), ("key", key), ("expected", expected)));
+        Result(Run(action is "Refund" or "CloseFree"
+            ? "SELECT ai_charge_decide(@action,@actor,@family,@resource,@input,@key)::text"
+            : action is "SetBudget" or "ReadBudget" ? "SELECT ai_budget_admin(@action,@actor,@family,@input,@key)::text"
+            : action == "VerifyRevenue" ? "SELECT ai_revenue_gate(@actor,@family,@resource,@input,@key)::text"
+            : "SELECT ai_admin_gate(@action,@actor,@family,@resource,@input,@key,@expected)::text", ct, ("action", action), ("actor", actor), ("family", family), ("resource", resource), ("input", input), ("key", key), ("expected", expected)));
     public Task<JsonElement> WorkerAsync(string action, string worker, Guid? request, Guid? lease, object input, CancellationToken ct) =>
         Run("SELECT ai_worker_gate(@action,@worker,@request,@lease,@input)::text", ct, ("action", action), ("worker", worker), ("request", request), ("lease", lease), ("input", input));
 
@@ -56,6 +60,11 @@ public sealed class OrganizationAiGates(Fire3DDbContext db) : IOrganizationAiGat
         if (code == "OK") return AuthResult<JsonElement>.Ok(value.GetProperty("result").Clone());
         var message = code switch
         {
+            "AI_TRAINEE_BUDGET_EXHAUSTED" => "AI funding for this question is unavailable. Reading is still available.",
+            "AI_REQUEST_LIMIT" => "Too many AI requests. Wait for earlier requests to complete.",
+            "AI_BUDGET_CHANGED" => "Reload the latest budget before editing.",
+            "AI_BUDGET_INVALID" => "Check the verified provider, prices and budget limits.",
+            "AI_DECISION_NOT_ALLOWED" => "Check the request status, reconciliation age and prior decisions.",
             "AI_POLICY_UNAVAILABLE" => "No AI policy is active for this operation.",
             "AI_QUOTA_EXHAUSTED" => "Not enough AI quota for this request; buy a top-up or wait for the next period.",
             "AI_SOURCE_NOT_ALLOWED" => "Use only sources listed by GET /api/ai/organization/sources.",
@@ -109,6 +118,16 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
     public Task<AiCallResult> LookupAsync(Guid requestId, CancellationToken ct) =>
         Send(HttpMethod.Get, $"v2/requests/{requestId}", requestId, null, lookup: true, options.Value.TimeoutSeconds, ct);
 
+    private static bool NoConflictingEvidence(JsonObject error, Guid id) =>
+        error["usage"] is null && (!error.ContainsKey("request_id") ||
+            (error["request_id"] is JsonValue request && request.TryGetValue<string>(out var text)
+             && Guid.TryParse(text, out var reported) && reported == id));
+
+    private static bool ConfirmedBeforeGeneration(JsonObject? error, Guid id) =>
+        error?["code"] is JsonValue code && code.TryGetValue<string>(out var value)
+        && value is "AI_SOURCE_HASH_MISMATCH" or "AI_SOURCE_UNAVAILABLE" or "AI_REVISION_NOT_PINNED" or AiRefusal.SourcesPreparing
+        && NoConflictingEvidence(error, id);
+
     private async Task<AiCallResult> Send(HttpMethod method, string path, Guid id, JsonObject? body, bool lookup, int timeoutSeconds, CancellationToken ct)
     {
         var o = options.Value;
@@ -126,6 +145,9 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
         catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError or HttpRequestError.SecureConnectionError)
         { return new(AiCallStatus.NotDelivered, Reason: "connection"); }
         catch (HttpRequestException) { return new(AiCallStatus.Unknown, Reason: "transport"); }
+        // Only the opt-in contract carries a cost reservation. Legacy dispatch keeps
+        // the original retry rules for services that do not yet support accounting.
+        var accounted = body?["accounting"] is JsonObject;
         using (response)
         {
             if (response.StatusCode == HttpStatusCode.OK)
@@ -134,12 +156,29 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
                 try { parsed = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token); } catch (JsonException) { }
                 return new(AiCallStatus.Completed, parsed ?? new JsonObject());
             }
-            if (lookup) return response.StatusCode == HttpStatusCode.NotFound ? new(AiCallStatus.NotFound) : new(AiCallStatus.Unknown, Reason: ((int)response.StatusCode).ToString());
+            if (lookup)
+            {
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    // A proxy or a wrong route can also return 404. Only the adapter can confirm non-delivery.
+                    try
+                    {
+                        var error = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token);
+                        if (error?["code"] is JsonValue code && code.TryGetValue<string>(out var value)
+                            && NoConflictingEvidence(error, id)
+                            && value == "AI_REQUEST_NOT_FOUND") return new(AiCallStatus.NotFound);
+                    }
+                    catch (Exception e) when (e is JsonException or NotSupportedException) { }
+                }
+                return new(AiCallStatus.Unknown, Reason: ((int)response.StatusCode).ToString());
+            }
             if ((int)response.StatusCode is 400 or 422)
             {
                 // The refusal may name the pinned input it could not use (hash mismatch, source or revision unavailable).
                 JsonObject? refusal = null;
                 try { refusal = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token); } catch (JsonException) { } catch (NotSupportedException) { }
+                if (accounted && !ConfirmedBeforeGeneration(refusal, id))
+                    return new(AiCallStatus.Unknown, Reason: ((int)response.StatusCode).ToString());
                 return new(AiCallStatus.Rejected, refusal, ((int)response.StatusCode).ToString());
             }
             if ((int)response.StatusCode is 503 or 409)
@@ -148,6 +187,10 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
                 // Reject it with its own code instead of retrying as an undelivered call.
                 JsonObject? busy = null;
                 try { busy = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token); } catch (JsonException) { } catch (NotSupportedException) { }
+                // A gateway can return 503 after the adapter has committed a response.
+                // Do not dispatch again until an explicit request-ID lookup resolves it.
+                if (accounted && !ConfirmedBeforeGeneration(busy, id))
+                    return new(AiCallStatus.Unknown, Reason: ((int)response.StatusCode).ToString());
                 if (busy?["code"] is JsonValue marker && marker.TryGetValue<string>(out var busyCode) && busyCode == AiRefusal.SourcesPreparing)
                     return new(AiCallStatus.Rejected, busy, ((int)response.StatusCode).ToString(), AiRefusal.RetryAfter(response.Headers.RetryAfter) ?? AiRefusal.DefaultPreparingRetrySeconds);
             }

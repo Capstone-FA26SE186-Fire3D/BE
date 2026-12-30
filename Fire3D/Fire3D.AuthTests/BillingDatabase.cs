@@ -70,6 +70,9 @@ internal sealed class BillingDatabase : IAsyncDisposable
                 if (applyBilling)
                 {
                     await result.ApplyBilling();
+                    // The isolated billing fixture has no AI schema or refund rows. Full migrations
+                    // and the real debit/credit path are exercised by AiChargeTests.
+                    await result.Sql("CREATE FUNCTION ai_net_consumed(uuid,integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT $2'");
                     await result.Sql("DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='fire3d_api') THEN CREATE ROLE fire3d_api NOLOGIN; END IF; END $$;");
                     foreach (var operation in new Fire3D.Infrastructure.Migrations.AddBillingV7Catalog().UpOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>())
                         await result.Sql(operation.Sql);
@@ -142,6 +145,10 @@ internal sealed class BillingDatabase : IAsyncDisposable
             if(stream is null)throw new InvalidOperationException("Missing runtime migration resource: "+resource);
             await Sql(new StreamReader(stream).ReadToEnd());
         }
+        await CreatePayosTestLogins();
+    }
+    internal async Task CreatePayosTestLogins()
+    {
         requestLogin="test_req_"+Guid.NewGuid().ToString("N");webhookLogin="test_hook_"+Guid.NewGuid().ToString("N");
         var testPassword="'"+(new NpgsqlConnectionStringBuilder(Connection).Password ?? "").Replace("'","''")+"'";
         await Sql($"CREATE ROLE {requestLogin} LOGIN NOINHERIT PASSWORD {testPassword}; CREATE ROLE {webhookLogin} LOGIN NOINHERIT PASSWORD {testPassword}; GRANT fet3d_payos_request_executor TO {requestLogin}; GRANT fet3d_payos_webhook_executor TO {webhookLogin};");

@@ -1,5 +1,7 @@
 # AI requests, quota accounting and the AI adapter contract
 
+For the opt-in per-call accounting contract, rollout and budget controls see [AI budgets](ai-accounting-and-budgets.md). The base provider contract below applies to requests without a pinned budget.
+
 Organization users ask the external FastAPI adapter for a scenario draft or a grounded answer; Trainees ask grounded questions
 about Learn, a Training they may play or their own result. The backend owns tenant and Trainee checks, source and BIM pinning,
 quota reservation and settlement; the adapter only produces a proposal. Migrations: `20261011140000_AddOrganizationAi`,
@@ -59,13 +61,15 @@ with 400. Existing rows were mapped in place by the migration.
 `effectiveFrom`/`effectiveUntil`, and `dailyUnits` for `TraineeAnswer` only (1–100000000, at least `reserveUnits`). Periods for
 one operation cannot overlap (`409 AI_POLICY_OVERLAP`). No active policy → `503 AI_POLICY_UNAVAILABLE`.
 
-`quotaUnit` is `tokens` or `requests`, the only units the AI service settles; anything else is `422` with issue code
-`AI_QUOTA_UNIT_UNSUPPORTED` (billing quota policies, which back package/top-up AI grants, answer `422 AI_QUOTA_UNIT_UNSUPPORTED`
-too, as do packages, quotations, upgrades and top-ups that would grant another unit). A quotation issued earlier that still pins
-another unit is refused at checkout (`POST /api/payments/payos/create` → `409 AI_QUOTA_UNIT_UNSUPPORTED`) before any link or
-reservation exists, so money never buys quota the AI service cannot spend; the admin cancels it and issues a new one. Agreed plan: `requests` (one question = one unit) for `TraineeAnswer` (20/day), `Answer` and `ScenarioDraft`.
-A Trainee's daily usage counts only requests in the unit of the active `TraineeAnswer` policy, so changing the unit mid-day
-neither locks the Trainee out nor lifts the limit.
+New policies for `Answer`, `ScenarioDraft` and `TraineeAnswer` require `quotaUnit: "tokens"`. The same rule applies to
+new [commercial policy versions](billing-v7-rollout.md#catalog-and-immutable-quota-policies). Both POST routes return
+`422 AI_QUOTA_UNIT_UNSUPPORTED` with `errors.quotaUnit` for `requests` or any other unit. The AI route also returns an issue
+at `$.quotaUnit`. A rejected unit creates no policy or receipt. A matching historical idempotency key and payload replay
+the original result, including its unit. Changing the payload for a recorded key returns `409 IDEMPOTENCY_KEY_CONFLICT`.
+
+Existing `requests` policies remain readable and can be ended. Quotes, grants and accepted requests retain their original
+unit. PayOS still supports both units and rejects unknown units with `409 AI_QUOTA_UNIT_UNSUPPORTED` before checkout.
+A Trainee's daily usage counts only requests in the active policy's unit. Request counts remain available for reporting.
 
 To replace a policy, end it with `POST /api/admin/ai/policies/{id}/end` (`{effectiveUntil?}`, default now; Idempotency-Key) and
 create the next one from that instant. Only `effectiveUntil` changes: it must not be in the past and must be earlier than the
@@ -73,7 +77,7 @@ current end (`422 AI_POLICY_END_INVALID`); an ended policy is `409 AI_POLICY_END
 (removed, `cancelled: true`) when the end is at or before its start. Accepted requests keep the policy they pinned. Migration
 `20261027090000_AddAiPolicyEndAndUnits` ended started policies with other units and cancelled scheduled ones (production:
 `TraineeAnswer` `ce279028-cdd0-49bf-ba09-094151e6551f`, `luot-hoi`). It was applied to production (Supabase Singapore) on
-2026-10-26 after a `pg_dump` backup; no AI policy is active there until an admin creates the `requests` policies above.
+2026-10-26 after a `pg_dump` backup.
 
 - **Organization:** quota comes only from `billing_ai_quota_grants` (service, upgrade and top-up grants). A request reserves
   `reserveUnits` in `billing_ai_quota_allocations` across active grants of that unit, earliest expiry first, under one
@@ -261,7 +265,7 @@ NeedsReconcile ──admin reconcile──> lookup GET /v2/requests/{id}
 ## FastAPI adapter contract v2
 
 Routes: `POST {BaseUrl}/v2/organization/answer`, `POST {BaseUrl}/v2/organization/scenario-draft`, `POST {BaseUrl}/v2/trainee/answer`,
-`GET {BaseUrl}/v2/requests/{request_id}` (same response body; unknown id → 404). Headers: `X-Request-Id`, `Authorization: Bearer
+`GET {BaseUrl}/v2/requests/{request_id}` (same response body; unknown id → 404 with code `AI_REQUEST_NOT_FOUND`, any other lookup 404 stays unresolved). Headers: `X-Request-Id`, `Authorization: Bearer
 <ApiKey>` when configured. Request body (built by the gate at claim time):
 
 ```json
@@ -306,8 +310,13 @@ ScenarioDraft; `provider_units` is in the pinned quota unit and at most `max_uni
 Refusal: `400`/`422` with `{ "code": "AI_SOURCE_HASH_MISMATCH | AI_SOURCE_UNAVAILABLE | AI_REVISION_NOT_PINNED" }` names why the
 pinned input could not be used; any other refusal is recorded as `AI_PROVIDER_REJECTED`. The body may also carry `message` (plain text, kept up to 500 characters) and `document_id` (or `documentId`,
 up to 64 characters): the pinned `document_id` the service could not use. With up to 100 pinned sources this is what tells Admin which one to fix. Both are
-optional; the gate stores them as `providerResult.refusal` and the failure code stays the stable one. `AI_SOURCES_PREPARING` is a fourth code (BE#187). `401/403/404/429/503` count as not
-delivered (retried); timeouts and other 5xx are unknown outcomes (reconciled, never re-sent).
+optional; the gate stores them as `providerResult.refusal` and the failure code stays the stable one. `AI_SOURCES_PREPARING` is a fourth code (BE#187). The legacy adapter retries undelivered requests on `401/403/404/429/503`. Timeouts and other 5xx require reconciliation.
+
+For dispatch with a pinned `accounting` contract, an unrecognized `400/422` or an ambiguous `409/503` keeps both reservations.
+Treat a usage report or a mismatched `request_id` in a refusal as conflicting evidence. Reconcile by looking up the
+original request ID. Only a lookup 404 with `AI_REQUEST_NOT_FOUND`, no usage and a matching request ID if supplied
+can confirm non-delivery. The test `Ai_charge_ambiguous_gateway_failure_retains_both_holds_and_looks_up_once`
+covers a gateway 503 followed by a successful lookup.
 
 ## Preparing sources before the first question (BE#187)
 
@@ -364,7 +373,7 @@ skipped for that question (the answer lists it under `limitations`) and queued; 
 | GET | `/api/admin/ai/requests/{requestId}` | PlatformAdmin | |
 | POST | `/api/admin/ai/requests/{requestId}/reconcile` | PlatformAdmin | Idempotency-Key; NeedsReconcile only → `202`. |
 | GET | `/api/admin/ai/policies?operation=&page=&pageSize=` | PlatformAdmin | Paginated. |
-| POST | `/api/admin/ai/policies` | PlatformAdmin | Idempotency-Key → `201`; `dailyUnits` for TraineeAnswer; `quotaUnit` tokens/requests. |
+| POST | `/api/admin/ai/policies` | PlatformAdmin | Idempotency-Key → `201`; `dailyUnits` for TraineeAnswer; `quotaUnit` must be `tokens`. |
 | POST | `/api/admin/ai/policies/{id}/end` | PlatformAdmin | `{effectiveUntil?}` + Idempotency-Key → `200`; sets only `effectiveUntil`, or cancels a policy that has not started. |
 | GET/POST | `/api/admin/knowledge-sources` | PlatformAdmin | POST + Idempotency-Key → `201` Draft. |
 | GET | `/api/admin/knowledge-sources/{id}` | PlatformAdmin | `ETag` = revision. |
