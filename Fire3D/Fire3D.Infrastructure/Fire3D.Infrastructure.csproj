@@ -193,4 +193,5 @@
   <ItemGroup>
     <EmbeddedResource Include="Persistence/Sql/Categories/*.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.Categories.%(Filename).sql" />
   </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Persistence/Sql/AiChargeAccounting.sql" LogicalName="Fire3D.Infrastructure.Persistence.Sql.AiChargeAccounting.sql" /></ItemGroup>
 </Project>
