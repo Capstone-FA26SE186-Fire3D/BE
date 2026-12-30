@@ -15,6 +15,7 @@ WITH accepted AS MATERIALIZED (
              WHEN legacy.id IS NOT NULL THEN 'LEGACY_MAP_EXISTS'
              WHEN gm.id IS NOT NULL THEN
                CASE WHEN gm.job_id=j.id AND gm.revision_id=a.revision_id AND gm.geometry_artifact_id=glb.id
+                    AND gm.object_key='worker-output/'||r.organization_id||'/'||j.id||'/'||a.attempt_id||'/map2d.json'
                     THEN 'EXISTS' ELSE 'OUTPUT_CONFLICT' END
              WHEN glb.metadata IS NULL OR NOT EXISTS (
                  SELECT FROM public.revision_artifacts m WHERE m.job_id=j.id AND m.attempt_id=a.attempt_id
@@ -23,6 +24,7 @@ WITH accepted AS MATERIALIZED (
              ELSE 'MISSING'
            END AS map_state
     FROM accepted a
+    LEFT JOIN public.revisions r ON r.id=a.revision_id
     LEFT JOIN public.processing_job_attempts pa ON pa.id=a.attempt_id
     LEFT JOIN public.processing_jobs j ON j.id=pa.processing_job_id AND j.current_attempt_id=a.attempt_id
     LEFT JOIN public.source_documents src ON src.id=j.source_document_id AND src.revision_id=a.revision_id

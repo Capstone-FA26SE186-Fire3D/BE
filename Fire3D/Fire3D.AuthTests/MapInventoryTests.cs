@@ -37,6 +37,17 @@ public sealed partial class AuthIntegrationTests
         await Inspect("MISSING", "INCOMPATIBLE");
         await PinSnapshotGeometry(f.Version, g.Glb);
         await Inspect("MISSING", "MATCH", true);
+        var key = (string)(await ScalarAsync($"SELECT geometry_map_backfill('{f.Revision}',NULL)#>>'{{context,objectKey}}'"))!;
+        await ExecuteAsync($"""
+            INSERT INTO geometry_preview_maps(attempt_id,job_id,revision_id,geometry_artifact_id,object_key,sha256_hash,size_bytes,metadata)
+            SELECT id,processing_job_id,'{f.Revision}','{g.Glb}','{key}.wrong','{FloorMapSha}',1,jsonb_build_object()
+            FROM processing_job_attempts WHERE id='{g.Attempt}'
+            """);
+        Assert.Equal("OUTPUT_CONFLICT", await ScalarAsync($"SELECT geometry_map_backfill('{f.Revision}',NULL)->>'code'"));
+        await Inspect("OUTPUT_CONFLICT", "MATCH");
+        await ExecuteAsync($"UPDATE geometry_preview_maps SET object_key='{key}' WHERE attempt_id='{g.Attempt}'");
+        Assert.Equal("EXISTS", await ScalarAsync($"SELECT geometry_map_backfill('{f.Revision}',NULL)->>'code'"));
+        await Inspect("EXISTS", "MATCH");
         var newer = await SeedMapGeometry(f.Revision, reprocess: true);
         await Inspect("LEGACY_MAP_EXISTS", "INCOMPATIBLE");
         await PinSnapshotGeometry(f.Version, newer.Glb);
