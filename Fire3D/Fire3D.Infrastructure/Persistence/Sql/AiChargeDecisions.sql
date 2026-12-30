@@ -39,9 +39,9 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,publi
 DECLARE r ai_requests; h ai_charge_holds; receipt ai_command_receipts; digest text; response jsonb;
  reason_text text:=btrim(inp->>'reason'); amount int;
 BEGIN
- IF NOT fet3d_live_family(who,family) OR NOT EXISTS(SELECT FROM users WHERE id=who AND role='PlatformAdmin' AND is_active AND deleted_at IS NULL)
+ IF fet3d_live_family(who,family) IS NOT TRUE OR NOT EXISTS(SELECT FROM users WHERE id=who AND role='PlatformAdmin' AND is_active AND deleted_at IS NULL)
  THEN RETURN jsonb_build_object('code','FORBIDDEN','status',403); END IF;
- IF op NOT IN ('Refund','CloseFree') OR coalesce(length(reason_text),0) NOT BETWEEN 1 AND 1000
+ IF op IS NULL OR op NOT IN ('Refund','CloseFree') OR reason_text !~ '[^[:space:]]' OR coalesce(length(reason_text),0) NOT BETWEEN 1 AND 1000
  OR coalesce(length(k),0) NOT BETWEEN 1 AND 128 OR k ~ '[[:space:][:cntrl:]]'
  THEN RETURN jsonb_build_object('code','VALIDATION_ERROR','status',400); END IF;
  digest:=fet3d_jsonb_payload_hash(jsonb_build_object('id',rid,'input',inp));
@@ -99,8 +99,26 @@ DO $patch$ DECLARE def text := pg_get_functiondef('public.ai_trainee_units_today
 END $patch$;
 DO $patch$ DECLARE def text := pg_get_functiondef('public.ai_request_view(uuid,text)'::regprocedure); BEGIN
  def:=ai_accounting_replace(def,$old$'consumedUnits',r.consumed_units$old$,$new$'consumedUnits',r.consumed_units,'refundedUnits',coalesce(r.consumed_units-ai_net_consumed(r.id,r.consumed_units),0)$new$);
+ def:=ai_accounting_replace(def,$old$'technicalUsage',r.technical_usage$old$,$new$'technicalUsage',r.technical_usage,
+   'accounting',(SELECT jsonb_build_object('fund',fund,'model',terms->>'model','priceVersion',terms->>'priceVersion',
+      'reservedVnd',reserved_vnd,'actualVnd',actual_vnd,'pendingSince',pending_since,'calls',report->'calls')
+      FROM ai_charge_holds WHERE request_id=r.id)$new$);
  EXECUTE def;
 END $patch$;
+
+ALTER TABLE ai_charge_decisions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY owner_access ON ai_charge_decisions TO fet3d_ifc_upload_owner USING(true) WITH CHECK(true);
+DO $access$ DECLARE role_name text; BEGIN
+ FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','fire3d_api','fet3d_backend_executor') LOOP
+  EXECUTE format('REVOKE ALL ON ai_charge_decisions FROM %I',role_name);
+  EXECUTE format('REVOKE ALL ON FUNCTION ai_hold_transition() FROM %I',role_name);
+  IF role_name IN ('fire3d_api','fet3d_backend_executor') THEN
+   EXECUTE format('GRANT EXECUTE ON FUNCTION ai_charge_decide(text,uuid,uuid,uuid,jsonb,text),ai_net_consumed(uuid,int) TO %I',role_name);
+  ELSE
+   EXECUTE format('REVOKE ALL ON FUNCTION ai_charge_decide(text,uuid,uuid,uuid,jsonb,text),ai_net_consumed(uuid,int) FROM %I',role_name);
+  END IF;
+ END LOOP;
+END $access$;
 
 DO $grants$ DECLARE s record;BEGIN
  SELECT * INTO s FROM aichargedecisions_perm;

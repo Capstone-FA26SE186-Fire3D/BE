@@ -70,6 +70,9 @@ internal sealed class BillingDatabase : IAsyncDisposable
                 if (applyBilling)
                 {
                     await result.ApplyBilling();
+                    // The isolated billing fixture has no AI schema or refund rows. Full migrations
+                    // and the real debit/credit path are exercised by AiChargeTests.
+                    await result.Sql("CREATE FUNCTION ai_net_consumed(uuid,integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT $2'");
                     await result.Sql("DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='fire3d_api') THEN CREATE ROLE fire3d_api NOLOGIN; END IF; END $$;");
                     foreach (var operation in new Fire3D.Infrastructure.Migrations.AddBillingV7Catalog().UpOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>())
                         await result.Sql(operation.Sql);

@@ -42,7 +42,10 @@ LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE h ai_charge_holds; u jsonb:=p_body->'accounting'; total_in bigint; total_out bigint; billed bigint; n int; ids int; valid boolean;
 BEGIN
  SELECT * INTO h FROM ai_charge_holds WHERE request_id=p_id FOR UPDATE;
- IF NOT FOUND THEN RETURN NULL; END IF;
+ -- A response for another request cannot release this reservation. A lookup can
+ -- recover a corrected answer, but cannot replace a previously verified cost.
+ IF NOT FOUND OR p_body->>'requestId' IS DISTINCT FROM p_id::text
+    OR (h.report IS NOT NULL AND h.report IS DISTINCT FROM u) THEN RETURN NULL; END IF;
  SELECT sum(input),sum(output),sum(CASE WHEN retry THEN 0 ELSE input+output END),
    count(*),count(DISTINCT id),
    bool_and(input>=0 AND output>=0 AND cached BETWEEN 0 AND input AND retry IS NOT NULL
@@ -50,7 +53,7 @@ BEGIN
       AND output IS NOT NULL AND cached IS NOT NULL AND model IS NOT NULL)
  INTO total_in,total_out,billed,n,ids,valid
  FROM jsonb_to_recordset(u->'calls') AS x(id text,model text,input bigint,output bigint,cached bigint,retry boolean);
- IF valid IS NOT TRUE OR n<>ids OR n<1 OR n>(h.terms->>'maxCalls')::int
+ IF valid IS NOT TRUE OR (p_body->>'modelVersion') IS DISTINCT FROM (h.terms->>'model') OR n<>ids OR n<1 OR n>(h.terms->>'maxCalls')::int
     OR total_in IS DISTINCT FROM (p_body#>>'{usage,inputTokens}')::bigint
     OR total_out IS DISTINCT FROM (p_body#>>'{usage,outputTokens}')::bigint
     OR billed IS DISTINCT FROM (u->>'billableTokens')::bigint
@@ -70,6 +73,15 @@ DO $patch$ DECLARE def text := pg_get_functiondef('public.ai_worker_gate(text,te
   rtype:=CASE st$new$);
  EXECUTE def;
 END $patch$;
+
+ALTER TABLE ai_charge_holds ENABLE ROW LEVEL SECURITY;
+CREATE POLICY owner_access ON ai_charge_holds TO fet3d_ifc_upload_owner USING(true) WITH CHECK(true);
+DO $access$ DECLARE role_name text; BEGIN
+ FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','fire3d_api','fet3d_backend_executor') LOOP
+  EXECUTE format('REVOKE ALL ON ai_charge_holds FROM %I',role_name);
+  EXECUTE format('REVOKE ALL ON FUNCTION ai_verified_units(uuid,jsonb),ai_accounting_replace(text,text,text) FROM %I',role_name);
+ END LOOP;
+END $access$;
 
 DO $grants$ DECLARE s record;BEGIN
  SELECT * INTO s FROM aichargeaccounting_perm;

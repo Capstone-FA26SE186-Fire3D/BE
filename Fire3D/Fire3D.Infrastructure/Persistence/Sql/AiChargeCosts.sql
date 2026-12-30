@@ -41,6 +41,12 @@ DO $patch$ DECLARE def text := pg_get_functiondef('public.ai_worker_gate(text,te
  EXECUTE def;
 END $patch$;
 
+DO $access$ DECLARE role_name text; BEGIN
+ FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','fire3d_api','fet3d_backend_executor') LOOP
+  EXECUTE format('REVOKE ALL ON FUNCTION ai_capture_cost(uuid,jsonb) FROM %I',role_name);
+ END LOOP;
+END $access$;
+
 DO $grants$ DECLARE s record;BEGIN
  SELECT * INTO s FROM aichargecosts_perm;
  IF NOT s.had_create THEN REVOKE CREATE ON SCHEMA public FROM fet3d_ifc_upload_owner;END IF;
