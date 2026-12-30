@@ -1,5 +1,7 @@
 # AI requests, quota accounting and the AI adapter contract
 
+See [optional building context and one previous answer](organization-ai-context.md) for BE #273 and #274.
+
 For the opt-in per-call accounting contract, rollout and budget controls see [AI budgets](ai-accounting-and-budgets.md). The base provider contract below applies to requests without a pinned budget.
 
 Organization users ask the external FastAPI adapter for a scenario draft or a grounded answer; Trainees ask grounded questions

@@ -78,9 +78,9 @@ public sealed partial class AuthIntegrationTests
         return id;
     }
 
-    private static OrganizationAiWorker AiWorker(string runtime, FakeFastApi fake, int maxAttempts = 3)
+    private static OrganizationAiWorker AiWorker(string runtime, FakeFastApi fake, int maxAttempts = 3, bool supplements = false)
     {
-        var options = Options.Create(new OrganizationAiOptions { Enabled = true, BaseUrl = "https://ai.fixture.test/", MaxAttempts = maxAttempts, BackoffSeconds = 1, TimeoutSeconds = 5, LeaseSeconds = 30 });
+        var options = Options.Create(new OrganizationAiOptions { Enabled = true, BaseUrl = "https://ai.fixture.test/", AnswerContextReady = supplements, AnswerHistoryReady = supplements, MaxAttempts = maxAttempts, BackoffSeconds = 1, TimeoutSeconds = 5, LeaseSeconds = 30 });
         var services = new ServiceCollection();
         services.AddScoped(_ => BuildingContext(runtime));
         services.AddScoped<IOrganizationAiGates, OrganizationAiGates>();
