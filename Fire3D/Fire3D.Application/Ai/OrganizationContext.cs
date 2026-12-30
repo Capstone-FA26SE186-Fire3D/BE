@@ -48,3 +48,12 @@ public sealed record OrganizationContext(int Version, Guid BuildingId, Guid? Sce
         }
     }
 }
+
+/// <summary>One explicit, non-recursive reference. Empty means no history lookup.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record OrganizationHistory(int Version, Guid[]? RequestIds, int MaxTokens = 500)
+{
+    [JsonIgnore]
+    public bool IsValid => Version == 1 && MaxTokens is >= 1 and <= 500 &&
+        (RequestIds is { Length: 0 } || RequestIds is [var id] && id != Guid.Empty);
+}

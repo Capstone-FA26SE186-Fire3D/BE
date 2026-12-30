@@ -13,9 +13,9 @@ public sealed record AiSourceRef(string Kind, Guid Id);
 /// (or the revision of InfrastructureId). InfrastructureId (BE#231) pins an Approved fire infrastructure version of that revision; omitted, the
 /// newest Approved version of the pinned revision, if any. With one, the draft is a situation on it: no exit or fixed equipment of its own.</summary>
 public sealed record ScenarioDraftAiRequest(Guid BuildingId, string Prompt, IReadOnlyList<AiSourceRef>? Sources = null, Guid? RevisionId = null, Guid? InfrastructureId = null,
-    OrganizationContext? Context = null);
+    OrganizationContext? Context = null, OrganizationHistory? History = null);
 public sealed record AnswerAiRequest(string Question, IReadOnlyList<AiSourceRef>? Sources = null,
-    OrganizationContext? Context = null);
+    OrganizationContext? Context = null, OrganizationHistory? History = null);
 /// <summary>DailyUnits is required for TraineeAnswer (units one Trainee may use per Vietnam calendar day) and absent otherwise.</summary>
 public sealed record CreateAiPolicyRequest(string Operation, string QuotaUnit, int ReserveUnits, int MaxInputChars, int MaxSources, DateTimeOffset? EffectiveFrom = null, DateTimeOffset? EffectiveUntil = null, int? DailyUnits = null);
 /// <summary>EffectiveUntil defaults to now; it must not be in the past, must be after effectiveFrom and earlier than the current end.</summary>
@@ -47,7 +47,7 @@ public sealed record AiRequestInputView(string Text, string InputHash, Guid? Bui
 public sealed record AiRequestView(Guid RequestId, string Audience, string Operation, string Status, string? ResultType, string QuotaUnit,
     int ReservedUnits, int? ConsumedUnits, AiRequestInputView Input, IReadOnlyList<AiPinnedSourceView> Sources, AiRequestResultView? Result,
     IReadOnlyList<AiCitationView> Citations, string? FailureCode, bool? ResultWithheld, DateTime CreatedAt, DateTime? CompletedAt, long Revision,
-    int? RetryAfterSeconds = null, int RefundedUnits = 0);
+    int? RetryAfterSeconds = null, int RefundedUnits = 0, bool? HistoryEligible = null);
 public sealed record AiRequestPage(IReadOnlyList<AiRequestView> Items, int Total, int Page, int PageSize);
 public sealed record AiAllocationView(Guid GrantId, int ReservedUnits, int? ConsumedUnits, string Status);
 /// <summary>Admin detail: the tenant view plus owner, policy, attempts, allocations and the withheld provider payload.</summary>
@@ -64,7 +64,8 @@ public sealed record AiPolicyView(Guid Id, string Operation, string QuotaUnit, i
 public sealed record AiPolicyPage(IReadOnlyList<AiPolicyView> Items, int Total, int Page, int PageSize);
 /// <summary>Per operation: what one request reserves now and whether the organization balance covers it (estimatedReserve, #89).</summary>
 public sealed record AiOperationLimitView(string Operation, bool PolicyActive, string? QuotaUnit, int? EstimatedReserve, int? MaxInputChars, int? MaxSources,
-    long AvailableUnits, bool CanSubmit, int? ContextVersion = null);
+    long AvailableUnits, bool CanSubmit, int? ContextVersion = null,
+    int? HistoryVersion = null, int? MaxHistoryPairs = null, int? MaxHistoryTokens = null);
 public sealed record AiLimitsView(IReadOnlyList<AiOperationLimitView> Items);
 /// <summary>Today's Trainee allowance (Asia/Ho_Chi_Minh day): used + reserved never exceed dailyUnits; resetsAt is the next day start.</summary>
 public sealed record TraineeAiQuotaView(bool PolicyActive, string? QuotaUnit, int? DailyUnits, long UsedUnits, long ReservedUnits, long RemainingUnits,
@@ -80,6 +81,10 @@ public sealed class OrganizationAiOptions
     public const string Section = "OrganizationAi";
     public bool Enabled { get; init; }
     // Operator attestation: deploy the compatible tokenizer and single-call adapter first.
+    public bool AnswerHistoryReady { get; init; }
+    public bool DraftHistoryReady { get; init; }
+    public bool AllowsHistory(string operation) => AllowsContext(operation) &&
+        (operation == "Answer" ? AnswerHistoryReady : DraftHistoryReady);
     public bool AnswerContextReady { get; init; }
     public bool DraftContextReady { get; init; }
     public bool AllowsContext(string operation) => Configured && operation switch
@@ -269,7 +274,7 @@ public static partial class OrganizationAiInput
         else if (body["bim_anchors"] is not null) violation ??= "AI_RESULT_INVALID";
         var usage = body["usage"] as JsonObject;
         JsonNode? Units(string name) => usage?[name] is JsonValue v && v.TryGetValue<long>(out var n) && n >= 0 ? n : null;
-        return (new JsonObject
+        var completion = new JsonObject
         {
             ["requestId"] = requestId.ToString(),
             ["status"] = violation is null ? status : null,
@@ -283,7 +288,16 @@ public static partial class OrganizationAiInput
                 usage?["accounting_version"] is JsonValue ver && ver.TryGetValue<int>(out var reportVersion) && reportVersion == 1
                 ? JsonSerializer.SerializeToNode(ProviderAccounting.Parse(usage["calls"]), JsonSerializerOptions.Web) : null,
             ["raw"] = violation is null ? null : body.DeepClone()
-        }, violation);
+        };
+        if (usage?.ContainsKey("context_tokens") == true || usage?.ContainsKey("history_tokens") == true ||
+            usage?.ContainsKey("history_pairs") == true)
+            completion["supplement"] = new JsonObject
+            {
+                ["contextTokens"] = Units("context_tokens"),
+                ["historyTokens"] = Units("history_tokens"),
+                ["historyPairs"] = Units("history_pairs")
+            };
+        return (completion, violation);
     }
 
     // BE#231: the rules PUT /api/scenario-drafts applies to a draft on a fire infrastructure. Objects that belong to the infrastructure are

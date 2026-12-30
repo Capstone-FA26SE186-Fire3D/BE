@@ -128,6 +128,7 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
     private static bool ConfirmedBeforeGeneration(JsonObject? error, Guid id) =>
         error?["code"] is JsonValue code && code.TryGetValue<string>(out var value)
         && value is "AI_SOURCE_HASH_MISMATCH" or "AI_SOURCE_UNAVAILABLE" or "AI_REVISION_NOT_PINNED" or AiRefusal.SourcesPreparing
+            or "AI_CONTEXT_TOO_LARGE" or "AI_CONTEXT_UNAVAILABLE" or "AI_HISTORY_RESTATE"
         && NoConflictingEvidence(error, id);
 
     private async Task<AiCallResult> Send(HttpMethod method, string path, Guid id, JsonObject? body, bool lookup, int timeoutSeconds, CancellationToken ct)
@@ -234,11 +235,22 @@ public sealed class OrganizationAiWorker(IServiceScopeFactory scopes, IOptions<O
         var provider = scope.ServiceProvider.GetRequiredService<IAiProviderClient>();
         var o = options.Value;
         var claimed = await gates.WorkerAsync("Claim", worker, null, null, new { leaseSeconds = o.LeaseSeconds }, ct);
+        if (claimed.GetProperty("code").GetString() == "SKIPPED") return true;
         if (claimed.GetProperty("code").GetString() != "OK") return false;
         var claim = claimed.GetProperty("result");
         var id = claim.GetProperty("requestId").GetGuid();
         var lease = claim.GetProperty("leaseToken").GetGuid();
         var dispatch = claim.GetProperty("phase").GetString() == "Dispatch";
+        // A queued request can outlive a configuration change. Lookups still need to settle.
+        if (dispatch && claim.GetProperty("payload").TryGetProperty("supplement", out var supplement))
+        {
+            var operation = claim.GetProperty("operation").GetString()!;
+            if (!o.AllowsContext(operation) || supplement.TryGetProperty("history", out _) && !o.AllowsHistory(operation))
+            {
+                await gates.WorkerAsync("Reject", worker, id, lease, new { code = "AI_CONTEXT_UNAVAILABLE" }, ct);
+                return true;
+            }
+        }
         var call = dispatch ? await provider.DispatchAsync(claim, ct) : await provider.LookupAsync(id, ct);
         var (action, input) = call.Status switch
         {
