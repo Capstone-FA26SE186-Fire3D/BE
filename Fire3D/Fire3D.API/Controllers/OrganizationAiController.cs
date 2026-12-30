@@ -190,7 +190,8 @@ public sealed class AdminAiController(IOrganizationAiGates gates, Fire3D.Applica
         Paging(page, pageSize) ?? Reply(await gates.AdminAsync("ListPolicies", Actor, Family, Guid.Empty, new { operation, page, pageSize }, null, null, ct));
 
     /// <summary>Creates an immutable reservation policy for one operation; periods of one operation may not overlap. Idempotency-Key required.</summary>
-    /// <remarks>TraineeAnswer also needs dailyUnits (1-100000000, at least reserveUnits): the units one Trainee may use per Vietnam calendar day.</remarks>
+    /// <remarks>New policies require quotaUnit "tokens". Other units return 422 AI_QUOTA_UNIT_UNSUPPORTED.
+    /// TraineeAnswer also needs dailyUnits (1-100000000, at least reserveUnits): the units one Trainee may use per Vietnam calendar day.</remarks>
     [HttpPost("api/admin/ai/policies")]
     [ProducesResponseType<AiPolicyView>(201)]
     [ProducesResponseType<ProblemDetails>(409)]
@@ -202,13 +203,18 @@ public sealed class AdminAiController(IOrganizationAiGates gates, Fire3D.Applica
         if (request.Operation == "TraineeAnswer" && (request.DailyUnits is not (>= 1 and <= 100_000_000) || request.DailyUnits < request.ReserveUnits))
             issues.Add(new("VALUE_OUT_OF_RANGE", "$.dailyUnits", "1-100000000 and at least reserveUnits."));
         if (request.Operation != "TraineeAnswer" && request.DailyUnits is not null) issues.Add(new("FIELD_INVALID", "$.dailyUnits", "Only TraineeAnswer has a daily allowance."));
-        if (!OrganizationAiInput.SupportedQuotaUnit(request.QuotaUnit)) issues.Add(new("AI_QUOTA_UNIT_UNSUPPORTED", "$.quotaUnit", "tokens or requests: the only units the AI service settles."));
         if (request.ReserveUnits is < 1 or > 100_000_000) issues.Add(new("VALUE_OUT_OF_RANGE", "$.reserveUnits", "1-100000000."));
         if (request.MaxInputChars is < 1 or > 20_000) issues.Add(new("VALUE_OUT_OF_RANGE", "$.maxInputChars", "1-20000."));
         if (request.MaxSources is < 1 or > 100) issues.Add(new("VALUE_OUT_OF_RANGE", "$.maxSources", "1-100."));
         if (request.EffectiveUntil <= (request.EffectiveFrom ?? DateTimeOffset.UtcNow)) issues.Add(new("VALUE_OUT_OF_RANGE", "$.effectiveUntil", "Must be after effectiveFrom."));
-        if (issues.Count > 0) return Invalid(issues);
+        // The gate checks historical receipts before enforcing tokens, even if the old period has expired.
+        if (issues.Count > 0 && AiPolicyCreation.SupportsUnit(request.QuotaUnit)) return Invalid(issues);
         var result = await gates.AdminAsync("CreatePolicy", Actor, Family, Guid.Empty, request, key, null, ct);
+        if (result.Error?.Code == AiPolicyCreation.UnsupportedUnit)
+        {
+            issues.Add(new(AiPolicyCreation.UnsupportedUnit, "$.quotaUnit", AiPolicyCreation.UnitMessage));
+            return Invalid(issues, AiPolicyCreation.UnsupportedUnit);
+        }
         return result.IsSuccess ? Created("/api/admin/ai/policies", result.Value) : Problem(result.Error!);
     }
 

@@ -31,7 +31,7 @@ public sealed partial class AuthIntegrationTests
         var admin = await AdminFamily();
         var trainee = await SeedTrainee();
         var tenant = await SeedAiTenant();
-        await SeedAiGrant(tenant.Org, 1000, "requests");
+        await SeedAiGrant(tenant.Org, 1000);
         // Alphabetically first, and unrelated to the question.
         await CommonSource("American Red Cross home fire guide");
         await CommonSource("GOV.UK fire safety in the home");
@@ -53,7 +53,7 @@ public sealed partial class AuthIntegrationTests
             await using var db = BuildingContext(runtime);
             var gates = new OrganizationAiGates(db);
             foreach (var (operation, daily) in new[] { ("Answer", (int?)null), ("TraineeAnswer", 20) })
-                Assert.True((await gates.AdminAsync("CreatePolicy", adminId, admin, Guid.Empty, new CreateAiPolicyRequest(operation, "requests", 1, 2000, 2, DailyUnits: daily), "p-" + operation, null, default)).IsSuccess);
+                Assert.True((await gates.AdminAsync("CreatePolicy", adminId, admin, Guid.Empty, new CreateAiPolicyRequest(operation, "tokens", 1, 2000, 2, DailyUnits: daily), "p-" + operation, null, default)).IsSuccess);
             const string question = "Sạc xe máy điện qua đêm có an toàn không?";
 
             // Organization: the charging regulation outranks the alphabetically earlier guides.

@@ -16,7 +16,9 @@ Admin creates policy versions with `POST /api/admin/billing/quota-policies`, and
 }
 ```
 
-The unit is an explicit business choice; the example does not prescribe a quota size. Audience `organization`, kind `quota` and rollover `None` are server-controlled. A policy is immutable; changes create a new version. The additive commercial policy table is `billing_quota_policy_versions`; consumption/reservation of AI usage is outside this rollout.
+New versions for packages and top-ups require `quotaUnit: "tokens"`. Other units, including `requests`, return
+`422 AI_QUOTA_UNIT_UNSUPPORTED` with `errors.quotaUnit`. Existing versions, quotations and grants retain their original units.
+See [verification and inventory](#token-policy-rollout). Audience `organization`, kind `quota` and rollover `None` are server-controlled. A policy is immutable; changes create a new version. The additive commercial policy table is `billing_quota_policy_versions`; consumption/reservation of AI usage is outside this rollout.
 
 ```json
 {
@@ -154,3 +156,26 @@ Each read runs in one RepeatableRead snapshot with a single database `asOf`.
 ### Privileges and evidence
 
 The ledger owner owns the gates and writes upgrades, reservations and grants; the row lock on an upgraded entitlement uses `UPDATE(id)` only. New tables referencing users or organizations grant SELECT plus a policy to the pending-registration cleanup owner, which fails closed on unreadable references. The composite FK from provisioning records to Building lines is replaced by a purpose-aware insert trigger, because top-up records reference the top-up line. Tests: disposable PostgreSQL through the fake PayOS provider and real gates (upgrade once with bundled quota, baseline race and late payment, validation failures, top-up once with duplicate webhook and no service change, per-unit balance, enterprise ETag/quotation, reminder uniqueness and suppression). Supabase, PayOS, Mailgun and frontend acceptance remain pending.
+
+## Token policy rollout
+
+Apply `20261230100000_AddAiTokenPolicyCreation` before deploying the API. It changes the admin gate only.
+Review this read-only inventory before switching operations. Include future periods to catch scheduled changes.
+
+```sql
+SELECT operation, quota_unit, effective_from, effective_until
+FROM ai_operation_policies WHERE effective_until IS NULL OR effective_until > now();
+SELECT p.id, p.quota_unit, p.effective_from, p.effective_until, s.id AS package_id, s.ai_quota_units
+FROM billing_quota_policy_versions p LEFT JOIN service_packages s ON s.ai_policy_version_id = p.id
+WHERE p.quota_unit = 'requests';
+SELECT quota_unit, count(*) AS unexpired_grants
+FROM billing_ai_quota_grants WHERE ends_at > now() GROUP BY quota_unit;
+```
+
+An operation can only reserve grants in its own unit. Resolve any package or grant mismatch separately before switching.
+This migration makes no conversions or changes to balances or prices.
+
+On a disposable PostgreSQL database, run the AuthTests cases matching `Ai_policies`, `Ai_HTTP_policies`,
+`Trainee_daily_usage`, `Quota_policy_and_discount` and `BillingUpgradeTopUpTests`. Verify HTTP 201 for tokens,
+422 and unchanged row counts for rejected units, legacy receipt replay, and payment in the original unit.
+Record passed, failed and skipped counts with the tested revision.

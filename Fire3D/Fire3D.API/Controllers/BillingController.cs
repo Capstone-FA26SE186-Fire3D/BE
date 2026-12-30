@@ -19,8 +19,11 @@ public sealed class BillingController(IBillingService billing) : ControllerBase
 {
     private Guid Actor=>User.GetActorId();
     private void ETag(Guid id,long revision)=>Response.Headers.ETag=BillingETag.Format(id,revision);
+    /// <summary>Creates a package or top-up policy version. Only quotaUnit "tokens" is accepted.</summary>
+    /// <remarks>Other units return 422 AI_QUOTA_UNIT_UNSUPPORTED with errors.quotaUnit.</remarks>
     [Authorize(Policy=AuthorizationPolicies.PlatformAdministration)]
     [HttpPost("api/admin/billing/quota-policies")]
+    [ProducesResponseType<ProblemDetails>(422)]
     [ProducesResponseType<QuotaPolicyResponse>(201)]
     public async Task<ActionResult<QuotaPolicyResponse>> CreateQuotaPolicy(QuotaPolicyWriteRequest request,CancellationToken ct)
     {var value=await billing.CreateQuotaPolicy(Actor,User.GetSessionFamilyId(),request,ct);return Created($"/api/admin/billing/quota-policies/{value.Id}",value);}

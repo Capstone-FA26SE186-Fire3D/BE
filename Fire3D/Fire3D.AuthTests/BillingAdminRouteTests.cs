@@ -42,7 +42,17 @@ public sealed class BillingAdminRouteTests
         Assert.Equal("AI_QUOTA_UNIT_UNSUPPORTED",creditBody.GetProperty("code").GetString());
         // Both findings come back together.
         Assert.True(creditBody.GetProperty("errors").TryGetProperty("quotaUnit",out _));Assert.True(creditBody.GetProperty("errors").TryGetProperty("effectiveUntil",out _));
-        var expired=(await Body(await admin.PostAsJsonAsync("/api/admin/billing/quota-policies",new{quotaUnit="requests",effectiveFrom=DateTimeOffset.UtcNow.AddDays(-10),effectiveUntil=DateTimeOffset.UtcNow.AddDays(-1)}))).GetProperty("id").GetGuid();
+        var rejected=await admin.PostAsJsonAsync("/api/admin/billing/quota-policies",new{quotaUnit="requests",effectiveFrom=DateTimeOffset.UtcNow});
+        Assert.Equal((HttpStatusCode)422,rejected.StatusCode);
+        var error=JsonDocument.Parse(await rejected.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("AI_QUOTA_UNIT_UNSUPPORTED",error.GetProperty("code").GetString());
+        Assert.Contains("tokens",error.GetProperty("errors").GetProperty("quotaUnit")[0].GetString());
+        Assert.Equal(1L,await database.Scalar("SELECT count(*) FROM billing_quota_policy_versions"));
+
+        // Old commercial versions retain their original unit on read.
+        var expired=Guid.NewGuid();
+        await database.Sql($"INSERT INTO billing_quota_policy_versions(id,audience,policy_kind,quota_unit,effective_from,effective_until,rollover,created_by,created_at) VALUES('{expired}','organization','quota','requests',now()-interval '10 days',now()-interval '1 day','None','{BillingDatabase.Admin}',now())");
+        Assert.Equal("requests",(await Body(await admin.GetAsync($"/api/admin/billing/quota-policies/{expired}"))).GetProperty("quotaUnit").GetString());
         var page=await Body(await admin.GetAsync("/api/admin/billing/quota-policies?page=2&pageSize=1"));
         Assert.Equal(2,page.GetProperty("total").GetInt32());Assert.Single(page.GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.BadRequest,(await admin.GetAsync("/api/admin/billing/quota-policies?pageSize=101")).StatusCode);
