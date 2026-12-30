@@ -11,6 +11,7 @@
 | PATCH | /api/accounts/{id}/status | Bearer | None | 200, 429 |
 | GET | /api/address-catalog/provinces | Bearer | None | 200 |
 | GET | /api/address-catalog/wards | Bearer | None | 200, 400 |
+| POST | /api/admin/ai/revenue/{quotationItemId} | Bearer | Idempotency-Key | 200, 400, 409, 422 |
 | GET | /api/admin/ai/policies | Bearer | None | 200, 400 |
 | POST | /api/admin/ai/policies | Bearer | Idempotency-Key | 201, 409, 422 |
 | POST | /api/admin/ai/policies/{id}/end | Bearer | Idempotency-Key | 200, 404, 409, 422 |

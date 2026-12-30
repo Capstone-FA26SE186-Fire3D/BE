@@ -142,6 +142,10 @@ internal sealed class BillingDatabase : IAsyncDisposable
             if(stream is null)throw new InvalidOperationException("Missing runtime migration resource: "+resource);
             await Sql(new StreamReader(stream).ReadToEnd());
         }
+        await CreatePayosTestLogins();
+    }
+    internal async Task CreatePayosTestLogins()
+    {
         requestLogin="test_req_"+Guid.NewGuid().ToString("N");webhookLogin="test_hook_"+Guid.NewGuid().ToString("N");
         var testPassword="'"+(new NpgsqlConnectionStringBuilder(Connection).Password ?? "").Replace("'","''")+"'";
         await Sql($"CREATE ROLE {requestLogin} LOGIN NOINHERIT PASSWORD {testPassword}; CREATE ROLE {webhookLogin} LOGIN NOINHERIT PASSWORD {testPassword}; GRANT fet3d_payos_request_executor TO {requestLogin}; GRANT fet3d_payos_webhook_executor TO {webhookLogin};");
