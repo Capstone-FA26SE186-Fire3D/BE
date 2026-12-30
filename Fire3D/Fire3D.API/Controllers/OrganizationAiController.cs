@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Fire3D.API.Authorization;
 using Fire3D.Application.Ai;
 using Fire3D.Application.Authentication;
@@ -24,7 +25,8 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     /// <remarks>policyActive=false means submit returns 503 AI_POLICY_UNAVAILABLE; canSubmit=false with an active policy means 409 AI_QUOTA_EXHAUSTED.</remarks>
     [HttpGet("api/ai/organization/limits")]
     [ProducesResponseType<AiLimitsView>(200)]
-    public async Task<IActionResult> Limits(CancellationToken ct) => Reply(await gates.OrganizationAsync("Limits", Actor, Family, Guid.Empty, new { }, null, ct));
+    public async Task<IActionResult> Limits(CancellationToken ct) => Reply(await gates.OrganizationAsync("Limits", Actor, Family, Guid.Empty,
+        new { answer = options.Value.AllowsContext("Answer"), scenarioDraft = options.Value.AllowsContext("ScenarioDraft") }, null, ct));
 
     /// <summary>Queues a scenario draft suggestion for a Building of the caller's organization. Idempotency-Key required; returns 202 with the request.</summary>
     /// <remarks>The request pins one revision with accepted geometry (revisionId, or the newest such revision) and sends its BIM facts:
@@ -53,7 +55,8 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
         object input = request.InfrastructureId is { } infrastructure
             ? new { buildingId = request.BuildingId, revisionId = request.RevisionId, infrastructureId = infrastructure, prompt = request.Prompt, sources = request.Sources ?? [] }
             : new { buildingId = request.BuildingId, revisionId = request.RevisionId, prompt = request.Prompt, sources = request.Sources ?? [] };
-        return Submit("ScenarioDraft", input, issues, key, ct);
+        request.Context?.Validate(issues, request.BuildingId, request.RevisionId, request.InfrastructureId);
+        return Submit("ScenarioDraft", input, issues, key, ct, request.Context);
     }
 
     /// <summary>Queues a grounded answer over the caller's eligible sources. Idempotency-Key required; returns 202 with the request.</summary>
@@ -67,7 +70,8 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     {
         var issues = OrganizationAiInput.Text(request.Question, "$.question");
         issues.AddRange(OrganizationAiInput.Sources(request.Sources));
-        return Submit("Answer", new { question = request.Question, sources = request.Sources ?? [] }, issues, key, ct);
+        request.Context?.Validate(issues, null, null, null);
+        return Submit("Answer", new { question = request.Question, sources = request.Sources ?? [] }, issues, key, ct, request.Context);
     }
 
     /// <summary>The caller's organization AI requests, newest first, with the same fields as the detail.</summary>
@@ -86,9 +90,24 @@ public sealed class OrganizationAiController(IOrganizationAiGates gates, IOption
     [ProducesResponseType<ProblemDetails>(404)]
     public async Task<IActionResult> Get(Guid requestId, CancellationToken ct) => Reply(await gates.OrganizationAsync("Get", Actor, Family, requestId, new { }, null, ct));
 
-    private async Task<IActionResult> Submit(string operation, object request, List<ScenarioDraftValidationIssue> issues, string? key, CancellationToken ct)
+    private async Task<IActionResult> Submit(string operation, object request, List<ScenarioDraftValidationIssue> issues, string? key, CancellationToken ct,
+        OrganizationContext? context)
     {
         if (issues.Count > 0) return Invalid(issues);
+        if (context is not null)
+        {
+            if (!options.Value.AllowsContext(operation))
+                return Problem(statusCode: 409, title: "Building context is unavailable.",
+                    extensions: new Dictionary<string, object?> { ["code"] = "AI_CONTEXT_UNAVAILABLE" });
+            var extended = JsonSerializer.SerializeToNode(request, JsonSerializerOptions.Web)!.AsObject();
+            extended["context"] = JsonSerializer.SerializeToNode(context, JsonSerializerOptions.Web);
+            if (operation == "ScenarioDraft")
+            {
+                if (context.RevisionId is Guid revision) extended["revisionId"] = revision;
+                if (context.InfrastructureId is Guid infrastructure) extended["infrastructureId"] = infrastructure;
+            }
+            request = extended;
+        }
         if (!options.Value.Configured)
             return Problem(statusCode: 503, title: "The AI service is not configured.", extensions: new Dictionary<string, object?> { ["code"] = "AI_PROVIDER_UNAVAILABLE" });
         var result = await gates.OrganizationAsync("Submit", Actor, Family, Guid.Empty, new { operation, request }, key, ct);

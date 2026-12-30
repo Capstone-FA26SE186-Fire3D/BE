@@ -12,8 +12,10 @@ public sealed record AiSourceRef(string Kind, Guid Id);
 /// <summary>RevisionId pins the Building revision whose accepted geometry the draft uses; omitted, the newest revision with accepted geometry
 /// (or the revision of InfrastructureId). InfrastructureId (BE#231) pins an Approved fire infrastructure version of that revision; omitted, the
 /// newest Approved version of the pinned revision, if any. With one, the draft is a situation on it: no exit or fixed equipment of its own.</summary>
-public sealed record ScenarioDraftAiRequest(Guid BuildingId, string Prompt, IReadOnlyList<AiSourceRef>? Sources = null, Guid? RevisionId = null, Guid? InfrastructureId = null);
-public sealed record AnswerAiRequest(string Question, IReadOnlyList<AiSourceRef>? Sources = null);
+public sealed record ScenarioDraftAiRequest(Guid BuildingId, string Prompt, IReadOnlyList<AiSourceRef>? Sources = null, Guid? RevisionId = null, Guid? InfrastructureId = null,
+    OrganizationContext? Context = null);
+public sealed record AnswerAiRequest(string Question, IReadOnlyList<AiSourceRef>? Sources = null,
+    OrganizationContext? Context = null);
 /// <summary>DailyUnits is required for TraineeAnswer (units one Trainee may use per Vietnam calendar day) and absent otherwise.</summary>
 public sealed record CreateAiPolicyRequest(string Operation, string QuotaUnit, int ReserveUnits, int MaxInputChars, int MaxSources, DateTimeOffset? EffectiveFrom = null, DateTimeOffset? EffectiveUntil = null, int? DailyUnits = null);
 /// <summary>EffectiveUntil defaults to now; it must not be in the past, must be after effectiveFrom and earlier than the current end.</summary>
@@ -62,7 +64,7 @@ public sealed record AiPolicyView(Guid Id, string Operation, string QuotaUnit, i
 public sealed record AiPolicyPage(IReadOnlyList<AiPolicyView> Items, int Total, int Page, int PageSize);
 /// <summary>Per operation: what one request reserves now and whether the organization balance covers it (estimatedReserve, #89).</summary>
 public sealed record AiOperationLimitView(string Operation, bool PolicyActive, string? QuotaUnit, int? EstimatedReserve, int? MaxInputChars, int? MaxSources,
-    long AvailableUnits, bool CanSubmit);
+    long AvailableUnits, bool CanSubmit, int? ContextVersion = null);
 public sealed record AiLimitsView(IReadOnlyList<AiOperationLimitView> Items);
 /// <summary>Today's Trainee allowance (Asia/Ho_Chi_Minh day): used + reserved never exceed dailyUnits; resetsAt is the next day start.</summary>
 public sealed record TraineeAiQuotaView(bool PolicyActive, string? QuotaUnit, int? DailyUnits, long UsedUnits, long ReservedUnits, long RemainingUnits,
@@ -77,6 +79,15 @@ public sealed class OrganizationAiOptions
 {
     public const string Section = "OrganizationAi";
     public bool Enabled { get; init; }
+    // Operator attestation: deploy the compatible tokenizer and single-call adapter first.
+    public bool AnswerContextReady { get; init; }
+    public bool DraftContextReady { get; init; }
+    public bool AllowsContext(string operation) => Configured && operation switch
+    {
+        "Answer" => AnswerContextReady,
+        "ScenarioDraft" => DraftContextReady,
+        _ => false
+    };
     public string? BaseUrl { get; init; }
     public string? ApiKey { get; init; }
     public int TimeoutSeconds { get; init; } = 60;
