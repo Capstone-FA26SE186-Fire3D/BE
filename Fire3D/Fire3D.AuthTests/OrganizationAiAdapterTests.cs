@@ -72,12 +72,48 @@ public sealed class OrganizationAiAdapterTests
         Assert.Equal(AiCallStatus.Completed, garbled.Status); Assert.Empty(garbled.Body!);
     }
 
+    [Theory]
+    [InlineData(503, "gateway unavailable")]
+    [InlineData(422, "invalid response")]
+    [InlineData(400, "{}")]
+    [InlineData(422, "{\"code\":\"AI_SOURCE_UNAVAILABLE\",\"usage\":{\"provider_units\":23}}")]
+    public async Task Accounted_dispatch_reconciles_ambiguous_responses(int code, string body)
+    {
+        var id = Guid.NewGuid();
+        var claim = JsonSerializer.SerializeToElement(new { requestId = id, operation = "Answer",
+            payload = new { request_id = id, accounting = new { version = 1 } } });
+        var client = Client(new Stub((_, _) => Task.FromResult(Status(code, body))));
+        Assert.Equal(AiCallStatus.Unknown, (await client.DispatchAsync(claim, default)).Status);
+    }
+
+    [Theory]
+    [InlineData(503, "AI_SOURCES_PREPARING")]
+    [InlineData(422, "AI_SOURCE_HASH_MISMATCH")]
+    public async Task Accounted_dispatch_releases_confirmed_pre_generation_refusals(int status, string code)
+    {
+        var id = Guid.NewGuid();
+        var claim = JsonSerializer.SerializeToElement(new { requestId = id, operation = "Answer",
+            payload = new { request_id = id, accounting = new { version = 1 } } });
+        var refusal = JsonSerializer.Serialize(new { code, request_id = id });
+        var client = Client(new Stub((_, _) => Task.FromResult(Status(status, refusal))));
+        Assert.Equal(AiCallStatus.Rejected, (await client.DispatchAsync(claim, default)).Status);
+    }
+
     [Fact]
     public async Task Lookup_distinguishes_missing_records_and_timeouts_and_honours_caller_cancellation()
     {
         var id = Guid.NewGuid();
         foreach(var payload in new[] { "{}", "not JSON", "{\"code\":\"AI_ROUTE_MISMATCH\"}" })
             Assert.Equal(AiCallStatus.Unknown,(await Client(new Stub((_,_) => Task.FromResult(Status(404,payload)))).LookupAsync(id,default)).Status);
+        foreach (var conflict in new[]
+        {
+            new { code = "AI_REQUEST_NOT_FOUND", request_id = Guid.NewGuid(), usage = (object?)null },
+            new { code = "AI_REQUEST_NOT_FOUND", request_id = id, usage = (object?)new { provider_units = 30 } }
+        })
+        {
+            var client = Client(new Stub((_, _) => Task.FromResult(Status(404, JsonSerializer.Serialize(conflict)))));
+            Assert.Equal(AiCallStatus.Unknown, (await client.LookupAsync(id, default)).Status);
+        }
         var missing = new Stub((_, _) => Task.FromResult(Status(404,"{\"code\":\"AI_REQUEST_NOT_FOUND\"}")));
         Assert.Equal(AiCallStatus.NotFound, (await Client(missing).LookupAsync(id, default)).Status);
         Assert.Equal($"/adapter/v2/requests/{id}", Assert.Single(missing.Requests).RequestUri!.AbsolutePath);

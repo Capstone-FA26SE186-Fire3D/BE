@@ -118,6 +118,16 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
     public Task<AiCallResult> LookupAsync(Guid requestId, CancellationToken ct) =>
         Send(HttpMethod.Get, $"v2/requests/{requestId}", requestId, null, lookup: true, options.Value.TimeoutSeconds, ct);
 
+    private static bool NoConflictingEvidence(JsonObject error, Guid id) =>
+        error["usage"] is null && (!error.ContainsKey("request_id") ||
+            (error["request_id"] is JsonValue request && request.TryGetValue<string>(out var text)
+             && Guid.TryParse(text, out var reported) && reported == id));
+
+    private static bool ConfirmedBeforeGeneration(JsonObject? error, Guid id) =>
+        error?["code"] is JsonValue code && code.TryGetValue<string>(out var value)
+        && value is "AI_SOURCE_HASH_MISMATCH" or "AI_SOURCE_UNAVAILABLE" or "AI_REVISION_NOT_PINNED" or AiRefusal.SourcesPreparing
+        && NoConflictingEvidence(error, id);
+
     private async Task<AiCallResult> Send(HttpMethod method, string path, Guid id, JsonObject? body, bool lookup, int timeoutSeconds, CancellationToken ct)
     {
         var o = options.Value;
@@ -135,6 +145,9 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
         catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError or HttpRequestError.SecureConnectionError)
         { return new(AiCallStatus.NotDelivered, Reason: "connection"); }
         catch (HttpRequestException) { return new(AiCallStatus.Unknown, Reason: "transport"); }
+        // Only the opt-in contract carries a cost reservation. Legacy dispatch keeps
+        // the original retry rules for services that do not yet support accounting.
+        var accounted = body?["accounting"] is JsonObject;
         using (response)
         {
             if (response.StatusCode == HttpStatusCode.OK)
@@ -152,6 +165,7 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
                     {
                         var error = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token);
                         if (error?["code"] is JsonValue code && code.TryGetValue<string>(out var value)
+                            && NoConflictingEvidence(error, id)
                             && value == "AI_REQUEST_NOT_FOUND") return new(AiCallStatus.NotFound);
                     }
                     catch (Exception e) when (e is JsonException or NotSupportedException) { }
@@ -163,6 +177,8 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
                 // The refusal may name the pinned input it could not use (hash mismatch, source or revision unavailable).
                 JsonObject? refusal = null;
                 try { refusal = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token); } catch (JsonException) { } catch (NotSupportedException) { }
+                if (accounted && !ConfirmedBeforeGeneration(refusal, id))
+                    return new(AiCallStatus.Unknown, Reason: ((int)response.StatusCode).ToString());
                 return new(AiCallStatus.Rejected, refusal, ((int)response.StatusCode).ToString());
             }
             if ((int)response.StatusCode is 503 or 409)
@@ -171,6 +187,10 @@ public sealed class FastApiAiClient(IHttpClientFactory clients, IOptions<Organiz
                 // Reject it with its own code instead of retrying as an undelivered call.
                 JsonObject? busy = null;
                 try { busy = await response.Content.ReadFromJsonAsync<JsonObject>(timeout.Token); } catch (JsonException) { } catch (NotSupportedException) { }
+                // A gateway can return 503 after the adapter has committed a response.
+                // Do not dispatch again until an explicit request-ID lookup resolves it.
+                if (accounted && !ConfirmedBeforeGeneration(busy, id))
+                    return new(AiCallStatus.Unknown, Reason: ((int)response.StatusCode).ToString());
                 if (busy?["code"] is JsonValue marker && marker.TryGetValue<string>(out var busyCode) && busyCode == AiRefusal.SourcesPreparing)
                     return new(AiCallStatus.Rejected, busy, ((int)response.StatusCode).ToString(), AiRefusal.RetryAfter(response.Headers.RetryAfter) ?? AiRefusal.DefaultPreparingRetrySeconds);
             }

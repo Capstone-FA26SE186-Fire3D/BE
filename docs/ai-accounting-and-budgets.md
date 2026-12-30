@@ -31,6 +31,7 @@ Ví dụ phần usage trả về cho một câu hỏi. Các số chỉ dùng đ�
 - Với câu trả lời hoặc bản nháp hợp lệ, người dùng trả tổng token vào và ra của các lần có `system_retry=false`. Giữ 5.000 và trả 3.400 thì nhả 1.600. Khi thiếu bằng chứng hoặc bị chặn an toàn, báo cáo hợp lệ cho phép trả lại toàn bộ token. Vẫn ghi giá vốn.
 - Giá vốn theo VND bằng tổng `((input − cached) × inputRate + cached × cachedRate + output × outputRate) / 1.000.000 + external_vnd` trên các cuộc gọi, làm tròn lên một lần. Giữ trước theo giá cao nhất trong ba đơn giá nhân số token giữ chia một triệu, cộng trần ngoài, làm tròn lên. Giá bán không tham gia phép tính.
 - Khi thiếu usage, tổng sai hoặc vượt trần, giữ yêu cầu để đối soát. `404` không đúng hợp đồng cũng chưa đủ chứng minh bên AI chưa nhận. Không gửi câu hỏi mới chỉ vì tra cứu thất bại.
+- Nếu đã giữ tiền và nhận `400/422` không rõ lý do hoặc `409/503` không xác định được kết quả, giữ cả token và tiền để đối soát. Khi tra cứu, chỉ chấp nhận `404 AI_REQUEST_NOT_FOUND` nếu không kèm số liệu sử dụng và mã yêu cầu khớp khi có. Nếu cổng trả thông tin mâu thuẫn, tiếp tục đối soát bằng mã ban đầu.
 
 ## API cho PlatformAdmin
 

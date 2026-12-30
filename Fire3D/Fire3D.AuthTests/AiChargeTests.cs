@@ -88,6 +88,39 @@ public sealed partial class AuthIntegrationTests
     }
 
     [PostgresFact]
+    public Task Ai_charge_ambiguous_gateway_failure_retains_both_holds_and_looks_up_once() =>
+        WithChargeFixture(async f =>
+        {
+            var terms = BudgetTerms() with { MaxOutput = 50 };
+            Assert.True((await f.Gates.AdminAsync("SetBudget", adminId, f.Admin, Guid.Empty, terms,
+                "configure", null, default)).IsSuccess);
+            var submit = await f.Gates.OrganizationAsync("Submit", f.Tenant.User, f.Tenant.Family,
+                Guid.Empty, AnswerInput(f.Source), "gateway", default);
+            Assert.True(submit.IsSuccess, submit.Error?.Code);
+            var id = submit.Value.GetProperty("requestId").GetGuid();
+            var fake = new FakeFastApi
+            {
+                Respond = (request, _) => request.Method == HttpMethod.Post
+                    ? new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+                    : FakeFastApi.Json(ChargeResponse(id, f.Source, "Answered"))
+            };
+            var worker = AiWorker(f.Runtime, fake);
+            Assert.True(await worker.RunOnceAsync(default));
+            Assert.Equal("NeedsReconcile", await ScalarAsync($"SELECT status::text FROM ai_requests WHERE id='{id}'"));
+            Assert.Equal(100L, await AllocationUnits(id, "Reserved"));
+            Assert.Equal(100L, await ScalarAsync($"SELECT reserved_vnd FROM ai_charge_holds WHERE request_id='{id}' AND actual_vnd IS NULL"));
+            Assert.False(await worker.RunOnceAsync(default));
+            var scheduled = await f.Gates.AdminAsync("Reconcile", adminId, f.Admin, id, new { }, "lookup", null, default);
+            Assert.True(scheduled.IsSuccess, scheduled.Error?.Code);
+            Assert.True(await worker.RunOnceAsync(default));
+            Assert.Equal(2, fake.Calls.Count);
+            Assert.Equal(HttpMethod.Post, fake.Calls.First().Method);
+            Assert.Equal(HttpMethod.Get, fake.Calls.Last().Method);
+            Assert.Equal($"/v2/requests/{id}", fake.Calls.Last().Path);
+            await AssertChargeRecorded(f, id, 30, "KnowledgeAnswer");
+        });
+
+    [PostgresFact]
     public Task Ai_charge_5000_reserve_counts_context_once_and_returns_1600() =>
         WithChargeFixture(async f =>
         {

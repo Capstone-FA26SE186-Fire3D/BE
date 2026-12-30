@@ -310,8 +310,13 @@ ScenarioDraft; `provider_units` is in the pinned quota unit and at most `max_uni
 Refusal: `400`/`422` with `{ "code": "AI_SOURCE_HASH_MISMATCH | AI_SOURCE_UNAVAILABLE | AI_REVISION_NOT_PINNED" }` names why the
 pinned input could not be used; any other refusal is recorded as `AI_PROVIDER_REJECTED`. The body may also carry `message` (plain text, kept up to 500 characters) and `document_id` (or `documentId`,
 up to 64 characters): the pinned `document_id` the service could not use. With up to 100 pinned sources this is what tells Admin which one to fix. Both are
-optional; the gate stores them as `providerResult.refusal` and the failure code stays the stable one. `AI_SOURCES_PREPARING` is a fourth code (BE#187). `401/403/404/429/503` count as not
-delivered (retried); timeouts and other 5xx are unknown outcomes (reconciled, never re-sent).
+optional; the gate stores them as `providerResult.refusal` and the failure code stays the stable one. `AI_SOURCES_PREPARING` is a fourth code (BE#187). The legacy adapter retries undelivered requests on `401/403/404/429/503`. Timeouts and other 5xx require reconciliation.
+
+For dispatch with a pinned `accounting` contract, an unrecognized `400/422` or an ambiguous `409/503` keeps both reservations.
+Treat a usage report or a mismatched `request_id` in a refusal as conflicting evidence. Reconcile by looking up the
+original request ID. Only a lookup 404 with `AI_REQUEST_NOT_FOUND`, no usage and a matching request ID if supplied
+can confirm non-delivery. The test `Ai_charge_ambiguous_gateway_failure_retains_both_holds_and_looks_up_once`
+covers a gateway 503 followed by a successful lookup.
 
 ## Preparing sources before the first question (BE#187)
 
